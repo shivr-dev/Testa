@@ -1,0 +1,11 @@
+project_id = "timegap"
+[auth]
+enabled = true
+enable_anonymous_sign_ins = true
+enable_signup = true
+site_url = "http://localhost:5173"
+[auth.email]
+enable_signup = false
+[storage]
+enabled = true
+file_size_limit = "50MiB"
