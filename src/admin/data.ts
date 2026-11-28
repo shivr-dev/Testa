@@ -1,10 +1,10 @@
 import { backend, rpc } from '../services/backend'
-import type { Playlist, Protocol, Question, ReadingArticle, Video } from '../core/types'
+import type { Playlist, Protocol, Question, ReadingArticle, Step, Video } from '../core/types'
 
 export interface Study { id:string; slug:string; name:string; description:string; environment:'pilot'|'formal' }
 export interface Participant { id:string; participant_code:string; grade_band:string|null; status:string; created_at:string }
-export interface StudySession { id:string; participant_id:string; protocol_id:string; status:string; current_index:number; started_at:string; ended_at:string|null }
-export interface Trial { id:string; session_id:string; step_id:string; step_index:number; experiment_type:string; status:string; quality_status:string; completion_reason:string; reference_duration_ms:number|null; started_at:string }
+export interface StudySession { id:string; participant_id:string; protocol_id:string; status:string; current_index:number; started_at:string; ended_at:string|null; app_version?:string; last_checkpoint_at?:string|null }
+export interface Trial { id:string; session_id:string; step_id:string; step_index:number; experiment_type:string; status:string; quality_status:string; completion_reason:string|null; reference_duration_ms:number|null; started_at:string; ended_at?:string|null; configuration_snapshot?:Partial<Step> }
 export interface Entry { [key:string]: unknown }
 export interface SurveyVersion { id:string; name:string; version:number; status:string; questions:Question[] }
 const chunk = <T,>(items:T[],size:number) => Array.from({length:Math.ceil(items.length/size)},(_,index)=>items.slice(index*size,(index+1)*size))
@@ -69,17 +69,17 @@ export async function playlists(study:string) {
     return value?[value]:[]
   })}))
 }
+export const sessionResultTables=['timing_segments','video_playbacks','survey_responses','quality_flags','calibration_results',
+  'estimation_results','prediction_results','intervention_results','reading_results'] as const
+type SessionResultTable=typeof sessionResultTables[number]
+
 export async function inspect(id:string) {
-  const [trials,events]=await Promise.all([
-    allRows<Trial>('trials','*',{equals:{session_id:id},order:'started_at',ascending:true}),
-    rows<Entry>('events','*',{equals:{session_id:id},order:'server_received_at',ascending:true,limit:150}),
-  ])
+  const trials=await allRows<Trial>('trials','*',{equals:{session_id:id},order:'started_at',ascending:true})
   const ids={column:'trial_id',values:trials.map(t=>t.id)}
-  const result=await Promise.all(['timing_segments','video_playbacks','survey_responses','quality_flags','calibration_results',
-    'estimation_results','prediction_results','intervention_results','reading_results'].map(table=>allRows<Entry>(table,'*',{ids,order:
-      table==='timing_segments'?'segment_index':table==='video_playbacks'?'visit_index':table==='survey_responses'?'question_id':
-      table==='quality_flags'?'id':table==='estimation_results'?'exposure_trial_id':'trial_id',ascending:true})))
-  return {trials,events,result}
+  const entries=await Promise.all(sessionResultTables.map(async table=>[table,await allRows<Entry>(table,'*',{ids,order:
+    table==='timing_segments'?'segment_index':table==='video_playbacks'?'entered_at':table==='survey_responses'?'question_id':
+    table==='quality_flags'?'id':table==='estimation_results'?'exposure_trial_id':table==='reading_results'?'article_position':'trial_id',ascending:true})] as const))
+  return {trials,result:Object.fromEntries(entries) as Record<SessionResultTable,Entry[]>}
 }
 export async function issueInvite(study:Study,guardian:string,hours:number) {
   const code=await rpc<string>('tg_invite',{study:study.id,guardian,hours})

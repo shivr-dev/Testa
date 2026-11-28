@@ -39,11 +39,11 @@ export function date(value:unknown) {
   const parsed=new Date(value)
   return Number.isNaN(parsed.getTime())?value:new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(parsed)
 }
-export function RawTable({data,fields}: {data:Entry[];fields?:[string,string][]}) {
+export function RawTable({data,fields,renderCell}: {data:Entry[];fields?:[string,string][];renderCell?:(key:string,row:Entry)=>ReactNode}) {
   if(!data.length)return <Empty/>
   const columns=fields??Object.keys(data[0]).map(key=>[key,key] as [string,string])
   return <div className="table-scroll"><table><thead><tr>{columns.map(([key,label])=><th key={key}>{label}</th>)}</tr></thead>
-    <tbody>{data.map((row,i)=><tr key={String(row.id??i)+'-'+i}>{columns.map(([key])=><td key={key}>{format(row[key],key)}</td>)}</tr>)}</tbody></table></div>
+    <tbody>{data.map((row,i)=><tr key={String(row.id??i)+'-'+i}>{columns.map(([key])=><td key={key}>{renderCell?.(key,row)??format(row[key],key)}</td>)}</tr>)}</tbody></table></div>
 }
 function format(value:unknown,key:string) {
   if(value===null||value===undefined)return '—'

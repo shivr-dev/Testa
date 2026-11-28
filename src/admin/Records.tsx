@@ -3,8 +3,11 @@ import { Activity, ArrowUpRight, CalendarDays, CircleCheck, ClipboardList, Clock
 import { Link } from 'react-router-dom'
 import type { Protocol } from '../core/types'
 import { rpc, errorText } from '../services/backend'
-import { count, inspect, participantFields, protocols, rows, type Entry, type Participant, type Study, type StudySession } from './data'
-import { Empty, Loading, Pager, RawTable, Stamp, date, useLoad } from './ui'
+import { count, participantFields, protocols, rows, type Entry, type Participant, type Study, type StudySession } from './data'
+import { Empty, Loading, Pager, RawTable, Stamp, date, statusLabels, useLoad } from './ui'
+import { SessionDetail } from './SessionDetail'
+import { displayReason, percent, qualityRule, trialTitle } from './resultView'
+import type { Trial } from './data'
 
 export function Overview({ study }: {study:Study}) {
   const query=useLoad(async()=>{
@@ -27,6 +30,15 @@ export function Overview({ study }: {study:Study}) {
       const Item=Icon as typeof Users
       return <div className="dash-card kpi" key={String(label)}><div className="dash-icon"><Item size={20}/></div><div><span>{String(label)}</span><strong>{n===undefined?'—':String(n)}</strong></div></div>
     })}</div>
+    <section className="dash-card admin-form">
+      <div className="section-head"><div><h2>参与完成率</h2><p>{numbers?.joined?(`${numbers.complete} / ${numbers.joined} 名参与者已完成`):'有参与记录后显示完成率。'}</p></div>
+        <strong>{numbers?.joined?percent(numbers.complete/numbers.joined):'—'}</strong></div>
+      {!!numbers?.joined&&<progress className="result-progress" max={numbers.joined} value={numbers.complete} aria-label="参与完成率"/>}
+      <div className="hero-actions">
+        <Link to="/admin/analytics" className="button primary small">查看研究分析 <ArrowUpRight size={16}/></Link>
+        <Link to="/admin/quality" className="button secondary small">查看质量复核</Link>
+      </div>
+    </section>
     <div className="editor-grid">
       <section className="dash-card admin-form">
         <div className="section-head"><div><h2>当前招募协议</h2><p>开放状态和组别人数</p></div><ClipboardList size={22}/></div>
@@ -93,40 +105,49 @@ export function Participants({study}:{study:Study}) {
 }
 
 export function Sessions({study,id}:{study:Study;id?:string}) {
+  return id?<SessionDetail key={id} study={study} id={id}/>:<SessionList study={study}/>
+}
+
+function SessionList({study}:{study:Study}) {
   const [page,setPage]=useState(0)
   const [version,setVersion]=useState('')
-  const [eventPage,setEventPage]=useState(0)
-  const [eventType,setEventType]=useState('')
+  const [status,setStatus]=useState('')
+  const [code,setCode]=useState('')
   const protocolsQuery=useLoad(()=>protocols(study.id),study.id)
-  const query=useLoad(()=>rows<StudySession>('sessions','id,status,started_at,ended_at,protocol_id,participant_id,current_index',{
-    equals:{study_id:study.id,...(id?{id}:{}),...(version&&!id?{protocol_id:version}:{})},page,order:'started_at',
-  }),[study.id,id,page,version].join(':'))
-  const details=useLoad(()=>id&&query.data?.some(s=>s.id===id)?inspect(id):Promise.resolve(undefined),id&&query.data?.length?id:'')
-  const events=useLoad(()=>id&&query.data?.some(s=>s.id===id)?rows<Entry>('events','*',{equals:{session_id:id,...(eventType?{event_type:eventType}:{})},
-    page:eventPage,order:'server_received_at',ascending:true}):Promise.resolve([]),[id,query.data?.length,eventPage,eventType].join(':'))
-  if(id) return <section className="stack">
-    <Link to="/admin/sessions" className="text-action">← 会话列表</Link><Loading what={query}/><Loading what={details}/>
-    {query.data?.length===0&&<Empty title="找不到当前研究会话"/>}
-    {details.data&&<><div className="dash-card admin-form"><h2>试次</h2>
-      <RawTable data={details.data.trials as unknown as Entry[]} fields={ [['step_index','阶段'],['experiment_type','类型'],['status','试次状态'],['completion_reason','结束原因'],
-        ['reference_duration_ms','实际时长（毫秒）'],['quality_status','质量']] }/></div>
-      <div className="dash-card admin-form"><h2>事件时间线</h2>
-        <form className="inline-edit" onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);setEventType(String(form.get('event')??''));setEventPage(0)}}>
-          <label>事件类型<input name="event" placeholder="video_playing"/></label><button className="button secondary small">筛选</button></form>
-        <Loading what={events}/>
-        {events.data&&!events.data.length&&<Empty title="暂无匹配事件"/>}
-        {events.data?.map(row=><div className="timeline-row" key={String(row.id)}>
-          <time>{(Number(row.monotonic_elapsed_ms)/1000).toFixed(3)} s</time><strong>{String(row.event_type)}</strong><code>{JSON.stringify(row.payload)}</code></div>)}
-        <Pager page={eventPage} setPage={setEventPage} more={events.data?.length===50}/>
-      </div>
-      {details.data.result.map((table,i)=><section className="dash-card admin-form" key={i}><h2>{['计时片段','播放访问','问卷','质量标记','时间校验','回顾性估时','任务预测','停止与干预','阅读行为'][i]}</h2><RawTable data={table}/></section>)}
-    </>}
-  </section>
-  return <section className="dash-card admin-form"><h2>研究会话</h2><VersionSelect values={protocolsQuery.data??[]} value={version} onChange={v=>{setPage(0);setVersion(v)}}/>
-    <Loading what={query}/>{query.data&&!query.data.length&&<Empty/>}
-    {query.data?.map(s=><Link className="resume-row" key={s.id} to={'/admin/sessions/'+s.id}>
-      <span><strong>{date(s.started_at)}</strong><small>已记录 {s.current_index} 个阶段</small></span><Stamp value={s.status}/></Link>)}
-    <Pager page={page} setPage={setPage} more={query.data?.length===50}/>
+  const query=useLoad(async()=>{
+    const filters:Record<string,string>={study_id:study.id,...(status?{status}:{}),...(version?{protocol_id:version}:{})}
+    if(code){
+      const [person]=await rows<Participant>('participants','id,participant_code',{equals:{study_id:study.id,participant_code:code},limit:1})
+      if(!person)return {items:[],people:new Map<string,string>(),total:0}
+      filters.participant_id=person.id
+    }
+    const [items,total]=await Promise.all([
+      rows<StudySession>('sessions','id,status,started_at,ended_at,protocol_id,participant_id,current_index',
+        {equals:filters,page,order:'started_at'}),
+      count('sessions','id',filters),
+    ])
+    const people=await rows<Participant>('participants','id,participant_code',{equals:{study_id:study.id},
+      ids:{column:'id',values:[...new Set(items.map(item=>item.participant_id))]}})
+    return {items,people:new Map(people.map(person=>[person.id,person.participant_code])),total}
+  },[study.id,page,version,status,code].join(':'))
+  const versions=new Map(protocolsQuery.data?.map(p=>[p.id,p.version]))
+  return <section className="dash-card admin-form">
+    <div className="section-head"><div><h2>研究会话</h2><p>{query.data?.total??'—'} 条匹配会话</p></div>
+      <button className="button secondary small" onClick={query.refresh}>刷新记录</button></div>
+    <div className="result-filters">
+      <VersionSelect values={protocolsQuery.data??[]} value={version} onChange={v=>{setPage(0);setVersion(v)}}/>
+      <label>会话状态<select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="">全部状态</option>
+        {['in_progress','completed','withdrawn','expired'].map(value=><option value={value} key={value}>{statusLabels[value]}</option>)}</select></label>
+      <form className="inline-edit" onSubmit={e=>{e.preventDefault();setCode(String(new FormData(e.currentTarget).get('participant')??'').trim().toUpperCase());setPage(0)}}>
+        <label>匿名编号<input name="participant" placeholder="P001"/></label><button className="button secondary small">搜索</button></form>
+    </div>
+    <Loading what={query}/>
+    {query.data?.items.length===0&&<Empty title="没有匹配的会话">会话会在参与者用邀请码加入后出现。</Empty>}
+    {query.data?.items.map(s=><Link className="resume-row result-session-row" key={s.id} to={'/admin/sessions/'+s.id}>
+      <span><strong>{query.data?.people.get(s.participant_id)??'匿名参与者'}</strong><small>{date(s.started_at)}</small></span>
+      <span><small>{versions.has(s.protocol_id)?'协议 v'+versions.get(s.protocol_id):'—'}</small><small>已记录 {s.current_index} 个阶段</small></span>
+      <Stamp value={s.status}/></Link>)}
+    <Pager page={page} setPage={setPage} more={(page+1)*50<(query.data?.total??0)}/>
   </section>
 }
 
@@ -156,12 +177,12 @@ export function Quality({study}:{study:Study}) {
     }catch(e){setMsg(errorText(e))}
   }
   return <section className="dash-card admin-form"><h2>试次复核</h2>
-    <label>质量状态<select value={verdict} onChange={e=>{setPage(0);setVerdict(e.target.value)}}>{['needs_review','unreviewed','valid','flagged','invalid','excluded'].map(status=><option value={status} key={status}>{status}</option>)}</select></label>
+    <label>质量状态<select value={verdict} onChange={e=>{setPage(0);setVerdict(e.target.value)}}>{['needs_review','unreviewed','valid','flagged','invalid','excluded'].map(status=><option value={status} key={status}>{statusLabels[status]}</option>)}</select></label>
     <Loading what={query}/>{query.data&&!query.data.length&&<Empty title="当前没有需要查看的试次"/>}
-    {query.data?.map(row=><div className="asset-row" key={String(row.id)}><span>{String(row.experiment_type)} · {String(row.completion_reason??'')}</span>
-      <Link to={'/admin/sessions/'+row.session_id}>会话</Link><button className="button secondary small" onClick={()=>{setSelected(String(row.id));setReason('');setMsg('')}}>复核</button></div>)}
+    {query.data?.map(row=><div className="asset-row" key={String(row.id)}><span>{trialTitle(row as unknown as Trial)} · {displayReason(row.completion_reason)}</span>
+      <Link to={'/admin/sessions/'+row.session_id+'?trial='+row.id}>查看阶段</Link><button className="button secondary small" onClick={()=>{setSelected(String(row.id));setReason('');setMsg('')}}>复核</button></div>)}
     <Pager page={page} setPage={setPage} more={query.data?.length===50}/>
-    {selected&&<div className="list-block stack"><h3>复核证据</h3><Loading what={evidence}/><RawTable data={evidence.data??[]} fields={ [['rule_id','规则'],['evidence','原始证据'],['resolution','结论']] }/>
+    {selected&&<div className="list-block stack"><h3>复核证据</h3><Loading what={evidence}/><RawTable data={(evidence.data??[]).map(row=>({...row,rule:qualityRule(row.rule_id)}))} fields={ [['rule','规则'],['evidence','原始证据'],['resolution','结论']] }/>
       <label>理由<textarea minLength={3} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
       <div className="hero-actions"><button className="button primary small" disabled={reason.trim().length<3} onClick={()=>void review('valid')}>保留</button>
         <button className="button secondary small" disabled={reason.trim().length<3} onClick={()=>void review('excluded')}>排除</button>

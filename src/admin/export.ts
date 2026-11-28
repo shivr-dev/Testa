@@ -69,7 +69,7 @@ export function download(name:string, data:BlobPart, type:string) {
   a.href=href;a.download=name;a.click()
   setTimeout(()=>URL.revokeObjectURL(href),30000)
 }
-export async function extract(study:Study,protocolId:string,includeEvents:boolean) {
+export async function extract(study:Study,protocolId:string,includeEvents:boolean,selectedTables?:string[]) {
   const sessions=await allRows<StudySession>('sessions',outputFields.sessions.join(','),{
     equals:{study_id:study.id,...(protocolId?{protocol_id:protocolId}:{})},order:'started_at'})
   const unique=[...new Set(sessions.map(s=>s.participant_id))]
@@ -81,7 +81,7 @@ export async function extract(study:Study,protocolId:string,includeEvents:boolea
     allRows<Trial>('trials',outputFields.trials.join(','),{ids:sessionIds}),
   ])
   const trialIds={column:'trial_id',values:trials.map(t=>t.id)}
-  const keys=Object.keys(outputFields).filter(name=>!['sessions','participants','assignments','trials','events'].includes(name))
+  const keys=selectedTables??Object.keys(outputFields).filter(name=>!['sessions','participants','assignments','trials','events'].includes(name))
   const collected=await Promise.all(keys.map(async name=>[name,await allRows<Entry>(name,outputFields[name].join(','),{
     ids:trialIds,order:outputFields[name][0],
   })] as const))
