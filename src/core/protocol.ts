@@ -62,6 +62,7 @@ export function validateDefinition(def: Definition, environment: Environment) {
     if (step.type === 'time_calibration' && (!(step.targets_ms?.length ? step.targets_ms : [step.target_ms])
       .every(target => positive(target) && target! < (step.maximum_ms ?? 0)) || (step.targets_ms?.length ?? 0) > 25)) report('配置有效校验目标及试次数。')
     if (step.type === 'video_exposure' && (!positive(step.fixed_ms) || step.fixed_ms! >= (step.maximum_ms ?? 0))) report('配置固定暴露时长。')
+    if (step.personalized_feed && (step.type !== 'video_exposure' || environment === 'formal')) report('个性化排序仅用于预试验的短视频体验。')
     if (['autonomous_stop','time_anchor'].includes(step.type)) {
       if (!positive(step.planned_ms) || step.planned_ms! >= (step.maximum_ms ?? 0) || !Number.isFinite(step.tolerance_ms) || step.tolerance_ms! < 0)
         report('配置计划时长及容许区间。')

@@ -384,6 +384,7 @@ function StepRunner({session,step,onProgress,exitOpen}:{
     emit={log} onStarted={eventStarted} onFinish={value=>void submit(value)}/>
   if(activity&&isVideo&&list)return <main className="media-stage">
     <VideoFeed step={step} list={list} items={orderedMedia(list,session.id,session.assignment.playlist_order==='BA')} local={local}
+      personalized={session.environment!=='formal'&&step.type==='video_exposure'&&step.personalized_feed===true}
       clock={clock} emit={log} onRunning={eventStarted} onFinish={value=>void submit(value)} deadline={deadline} control={control} paused={exitOpen}/>
   </main>
   return <main className={'task-stage'+(activity&&timed&&!answered?' neutral-stage':'')}>

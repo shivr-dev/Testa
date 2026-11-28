@@ -9,3 +9,6 @@ enable_signup = false
 [storage]
 enabled = true
 file_size_limit = "50MiB"
+
+[functions.media-import]
+verify_jwt = true

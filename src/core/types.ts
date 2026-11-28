@@ -112,6 +112,7 @@ export interface Step {
   reference?: Reference
   playlist?: string
   playlists?: [string, string]
+  personalized_feed?: boolean
   planned_ms?: number
   tolerance_ms?: number
   anchor?: AnchorConfig

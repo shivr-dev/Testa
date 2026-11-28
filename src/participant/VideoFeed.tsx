@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { TimeAnchor } from '../core/anchor'
+import { FeedRecommendation } from '../core/feedRecommendation'
 import type { Playback, Playlist, Result, Step, StopReason, Video } from '../core/types'
 import { FeedClip, type FeedMediaEvent } from './FeedClip'
 import { useFeedMotion } from './useFeedMotion'
@@ -12,6 +13,8 @@ interface Visit {
   visibleAt:number | null
   bufferAt:number | null
   pauseAt:number | null
+  played:boolean
+  finished:boolean
 }
 const nowIso=()=>new Date().toISOString()
 
@@ -27,11 +30,12 @@ export function orderedMedia(list:Playlist, session:string, reverse:boolean) {
 
 const PREPARE_LIMIT_MS=12000
 
-export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,deadline,control,paused=false}:{
+export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,deadline,control,paused=false,personalized=false}:{
   step:Step;list:Playlist;items:Video[];local:boolean;clock:TimingEngine;emit:Emit;onRunning:()=>void;
-  onFinish:(value:Result)=>void;deadline:number;control:{current:((reason:StopReason)=>void)|null};paused?:boolean
+  onFinish:(value:Result)=>void;deadline:number;control:{current:((reason:StopReason)=>void)|null};paused?:boolean;personalized?:boolean
 }) {
   const [page,setPage]=useState(0)
+  const [recommendation]=useState(()=>personalized?new FeedRecommendation(items,list.repeat):null)
   const [ready,setReady]=useState(false)
   const [playing,setPlaying]=useState(false)
   const [muted,setMuted]=useState(true)
@@ -65,9 +69,11 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
   const playRef=useRef<()=>void>(()=>{})
   const signalRef=useRef<(page:number,event:FeedMediaEvent,code?:number)=>void>(()=>{})
   const active=()=>elements.current.get(activePage.current)
-  const positionOf=(value:number)=>value%items.length
+  const positionOf=(value:number)=>recommendation ? recommendation.order[value] : value%items.length
+  const feedPosition=(value:number)=>recommendation ? value : positionOf(value)
   const available=(direction:-1|1)=>{
     const target=activePage.current+direction
+    if(recommendation)return target>=0&&target<recommendation.order.length
     return target>=0&&(target<items.length||list.repeat)&&items.length>1
   }
   const acceptsInput=!paused&&!reminder
@@ -79,7 +85,7 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
 
   function note(type:string, payload:Record<string,string|number|boolean|null>={}) {
     const position=positionOf(activePage.current)
-    emit(type,{media_id:items[position].id,position,...payload})
+    emit(type,{media_id:items[position].id,position:feedPosition(activePage.current),...payload})
   }
   function sample() {
     const element=active()
@@ -105,11 +111,11 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
     const first=visits.current.filter(v=>v.media_id===item.id).length+1
     const now=performance.now()
     visit.current={row:{
-      id:crypto.randomUUID(),media_id:item.id,media_version:item.version,playlist_id:list.id,feed_position:position,
+      id:crypto.randomUUID(),media_id:item.id,media_version:item.version,playlist_id:list.id,feed_position:feedPosition(activePage.current),
       visit_index:first,entered_at:nowIso(),left_at:nowIso(),start_position_ms:(active()?.currentTime??0)*1000,
       end_position_ms:0,effective_playback_ms:0,buffering_ms:0,paused_ms:0,visible_ms:0,loop_count:0,
       muted:mutedRef.current,leave_reason:'',error_code:null,
-    },visibleAt:document.hidden?null:now,bufferAt:null,pauseAt:null}
+    },visibleAt:document.hidden?null:now,bufferAt:null,pauseAt:null,played:false,finished:false}
     note('video_impression')
     note('video_enter_viewport')
     if(first>1)note('video_revisit',{visit_index:first})
@@ -126,6 +132,10 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
     current.row.left_at=nowIso()
     current.row.leave_reason=reason
     visits.current.push(current.row)
+    if(recommendation&&current.played&&current.row.error_code===null&&(reason==='next'||reason==='previous')){
+      const duration=items[positionOf(activePage.current)].duration_ms??(active()?.duration??0)*1000
+      recommendation.record(activePage.current,current.row.effective_playback_ms,duration,current.finished,reason==='next')
+    }
     note('video_leave_viewport',{reason})
     visit.current=null
     lastSample.current=null
@@ -238,9 +248,10 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
       setBuffering(false)
       motion.settle(direction,()=>{
         if(stopped.current)return
-        note('video_changed',{to:positionOf(target)})
+        note('video_changed',{to:feedPosition(target)})
         motion.reset()
         activePage.current=target
+        recommendation?.prepareNext(target)
         dragging.current=false
         needsPlay.current=start.current
         wantedPlay.current=start.current&&!document.hidden
@@ -286,6 +297,7 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
         emit('media_preload_duration',{loading_ms:Math.max(0,performance.now()-lastActiveLoad.current)})
       }
       lastSample.current=null
+      if(visit.current)visit.current.played=true
       markPlaying()
       setPlaying(true)
       note('video_playing')
@@ -303,6 +315,7 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
       }
     }else if(event==='ended'){
       sample()
+      if(visit.current)visit.current.finished=visit.current.row.effective_playback_ms>0
       note('video_ended')
       boundary('ended',()=>{
         if(list.repeat&&element){
@@ -330,7 +343,10 @@ export function VideoFeed({step,list,items,local,clock,emit,onRunning,onFinish,d
   const enterRef=useRef<()=>void>(()=>{})
   enterRef.current=()=>{
     const current=active()
-    if(!entered.current){emit('feed_enter');entered.current=true}
+    if(!entered.current){
+      emit('feed_enter',recommendation?{recommendation:'watch_signals_v1'}:{})
+      entered.current=true
+    }
     switching.current=false
     lastActiveLoad.current=performance.now()
     lastSample.current=null

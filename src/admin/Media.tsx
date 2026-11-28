@@ -1,33 +1,41 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Film, Upload } from 'lucide-react'
 import type { Video } from '../core/types'
 import { backend, errorText, mediaSource, rpc } from '../services/backend'
 import { media, playlists, type Study } from './data'
+import { importClip } from './importClip'
 import { Empty, Loading, Stamp, useLoad } from './ui'
 
 export function Media({study}:{study:Study}) {
   const collection=useLoad(()=>media(study.id),study.id)
-  const [provider,setProvider]=useState<Video['provider']>('hosted')
+  const [provider,setProvider]=useState<Video['provider']|'import'>('hosted')
   const [search,setSearch]=useState('')
   const [filter,setFilter]=useState('')
   const [preview,setPreview]=useState<{item:Video;source:string;played:boolean}>()
   const [age,setAge]=useState(false)
   const [busy,setBusy]=useState(false)
   const [msg,setMsg]=useState('')
+  const controller=useRef<AbortController|null>(null)
+  useEffect(()=>()=>controller.current?.abort(),[study.id])
   async function create(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form=event.currentTarget
     const fields=new FormData(form)
     const payload:Record<string,unknown>=Object.fromEntries(['title','url','source','attribution','license','evidence','category']
       .map(key=>[key,String(fields.get(key)??'').trim()]))
-    payload.provider=provider
+    const remote=provider==='import'
+    payload.provider=remote?'hosted':provider
+    const request=new AbortController()
+    controller.current=request
     setBusy(true);setMsg('')
     try {
-      if(provider==='hosted') {
-        const file=fields.get('file')
+      if(provider==='hosted'||remote) {
+        const file=remote?await importClip(study.id,String(fields.get('source')),fields.has('authorized'),request.signal,setMsg):fields.get('file')
         if(!(file instanceof File)||!file.size||file.size>52428800||!['video/mp4','video/webm'].includes(file.type))
           throw new Error('请选择 50 MiB 以内的 MP4 或 WebM 视频。')
+        if(remote)setMsg('正在验证视频并保存到素材库…')
         const metadata=await inspectFile(file)
+        request.signal.throwIfAborted()
         const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
         const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('')
         const path=study.id+'/'+crypto.randomUUID()+(file.type==='video/mp4'?'.mp4':'.webm')
@@ -37,8 +45,8 @@ export function Media({study}:{study:Study}) {
       } else if(!String(payload.url).startsWith('https://')) throw new Error('请填写 HTTPS 地址。')
       await rpc('tg_create_media',{study:study.id,data:payload})
       form.reset();collection.refresh();setMsg('已添加为待审核素材。')
-    } catch(reason){setMsg(errorText(reason))}
-    finally{setBusy(false)}
+    } catch(reason){if(!request.signal.aborted)setMsg(errorText(reason))}
+    finally{if(controller.current===request){controller.current=null;setBusy(false)}}
   }
   async function show(item:Video) {
     setMsg('');setAge(false)
@@ -66,14 +74,18 @@ export function Media({study}:{study:Study}) {
           <button className="button secondary small" disabled={v.provider==='official_embed'} onClick={()=>void show(v)}>预览与审核</button></div>)}
       </div>
       <form className="dash-card admin-form" onSubmit={create}><h2>添加研究素材</h2>
-        <label>来源类型<select value={provider} onChange={e=>setProvider(e.target.value as Video['provider'])}>
-          <option value="hosted">上传授权视频</option><option value="direct">HTTPS 直链（仅 Pilot）</option><option value="official_embed">官方嵌入来源登记</option></select></label>
+        <label>来源类型<select value={provider} disabled={busy} onChange={e=>setProvider(e.target.value as Video['provider']|'import')}>
+          <option value="hosted">上传授权视频</option><option value="import">从抖音、TikTok 或 B 站导入</option>
+          <option value="direct">HTTPS 直链（仅 Pilot）</option><option value="official_embed">官方嵌入来源登记</option></select></label>
         {provider==='hosted'?<label>文件<input type="file" name="file" accept="video/mp4,video/webm" required/></label>:
+         provider==='import'?<p className="caption">填写浏览器中的完整视频作品链接。每条视频最多 50 MiB，导入后进入审核。</p>:
          <label>播放地址<input name="url" type="url" required placeholder="https://"/></label>}
         <div className="form-grid"><label>标题<input name="title" required maxLength={150}/></label>
-        <label>类别<input name="category"/></label><label>来源页面<input name="source" type="url"/></label>
+        <label>类别<input name="category" required={provider==='import'}/></label>
+        <label>{provider==='import'?'作品链接':'来源页面'}<input name="source" type="url" required={provider==='import'}/></label>
         <label>署名<input name="attribution"/></label><label>许可类型<input name="license" required/></label>
         <label>授权依据<input name="evidence" required/></label></div>
+        {provider==='import'&&<label className="checkbox"><input type="checkbox" name="authorized" required/>我已取得导入与研究使用授权</label>}
         <button className="button primary small" disabled={busy}><Upload size={16}/>{busy?'正在添加…':'添加素材'}</button>
       </form>
     </div>

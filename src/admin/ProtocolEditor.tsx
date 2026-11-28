@@ -128,7 +128,7 @@ function Editor({study,selected,lists,forms,versions,articles,close}:{
           <button className="icon-button" aria-label="向下移动" disabled={readOnly||index===def.steps.length-1} onClick={()=>move(step.id,index+1)}><ArrowDown size={14}/></button>
         </div>)}</div></fieldset>
       <fieldset disabled={readOnly} className="dash-card admin-form"><legend>步骤参数</legend>
-        {active?<StepEdit key={active.id} value={active} lists={lists} forms={forms} steps={def.steps} articles={articles}
+        {active?<StepEdit key={active.id} value={active} lists={lists} forms={forms} steps={def.steps} articles={articles} pilot={study.environment==='pilot'}
           edit={patch=>{if(patch.playlist||patch.playlists)setDef(v=>({...v,playlists:useLists(patch.playlists??[patch.playlist!]),
             steps:v.steps.map(s=>s.id===active.id?{...s,...patch}:s)}));else updateStep(patch)}}
           duplicate={()=>{const copy={...structuredClone(active),id:crypto.randomUUID(),title:active.title+'（副本）'}
@@ -170,8 +170,8 @@ function Editor({study,selected,lists,forms,versions,articles,close}:{
   </div>
 }
 
-function StepEdit({value,lists,forms,steps,articles,edit,duplicate,remove}:{
-  value:Step;lists:Playlist[];forms:SurveyVersion[];steps:Step[];articles:ReadingArticle[];edit:(p:Partial<Step>)=>void;duplicate:()=>void;remove:()=>void
+function StepEdit({value,lists,forms,steps,articles,pilot,edit,duplicate,remove}:{
+  value:Step;lists:Playlist[];forms:SurveyVersion[];steps:Step[];articles:ReadingArticle[];pilot:boolean;edit:(p:Partial<Step>)=>void;duplicate:()=>void;remove:()=>void
 }) {
   const [configuration,setConfiguration]=useState(editJson(value))
   const [jsonError,setJsonError]=useState('')
@@ -208,6 +208,8 @@ function StepEdit({value,lists,forms,steps,articles,edit,duplicate,remove}:{
       {value.reading_policy!=='finish'&&numeric('fixed_ms','固定暴露时长（毫秒）')}
     </>}
     {hasMedia&&<><label>视频集合<select value={value.playlist??''} onChange={e=>edit({playlist:e.target.value})}><option value="">请选择集合</option>{lists.map(p=><option key={p.id} value={p.id}>{p.name} · {p.videos.length} 条</option>)}</select></label>
+      {pilot&&value.type==='video_exposure'&&<label className="checkbox"><input type="checkbox" checked={value.personalized_feed??false}
+        onChange={e=>edit({personalized_feed:e.target.checked})}/>按本轮观看行为调整视频顺序</label>}
       <label>计时基准<select value={value.reference??''} onChange={e=>edit({reference:e.target.value as Step['reference']})}><option value="">选择测量口径</option>
         <option value="elapsed_ms">连续经过时间</option><option value="active_ms">前台有效活动时间</option><option value="effective_ms">有效媒体播放时间</option></select></label>
       {value.type==='video_exposure'?numeric('fixed_ms','固定暴露时长（毫秒）'):<div className="form-grid">
