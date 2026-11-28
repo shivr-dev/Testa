@@ -47,10 +47,7 @@ export default function Admin(){
     <Link to="/" className="button secondary"><ArrowLeft size={17}/>返回参与者入口</Link>
   </Page>
   if(auth===undefined)return <main className="small-page" role="status">正在检查研究者身份…</main>
-  if(auth?.user.is_anonymous)return <Page eyebrow="研究者工作台" title="请使用研究者浏览器窗口">
-    <p>该浏览器目前保有参与者凭证。请在另一个浏览器或浏览器配置中登录研究者账户，以便保留参与进度。</p>
-  </Page>
-  if(!auth)return <Login/>
+  if(!auth||auth.user.is_anonymous)return <Login/>
   return <Workspace key={auth.user.id} onSignOut={()=>void signOut()} signOutError={error}/>
 }
 

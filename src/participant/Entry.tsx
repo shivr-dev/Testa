@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, CircleHelp, FlaskConical, Globe2, RotateCcw, ShieldCheck } from 'lucide-react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand, Orbit } from '../ui/Brand'
-import { errorText, joinStudy, mySessions, rpc, supabase, type StudyInfo } from '../services/backend'
+import { errorText, joinStudy, mySessions, studyInfo, supabase, type StudyInfo } from '../services/backend'
 import { saveSession, sessions } from '../services/local'
 import { demoDefinition } from '../core/templates'
 import { localSession } from '../core/protocol'
@@ -53,7 +53,7 @@ export function Join() {
     event.preventDefault()
     setBusy(true); setError('')
     try {
-      const value = await rpc<StudyInfo | null>('tg_study_info',{slug_input:slug.trim().toLowerCase()})
+      const value = await studyInfo(slug.trim().toLowerCase())
       if (!value) throw new Error('找不到已开放的研究。请核对研究代码。')
       setInfo(value)
     } catch (reason) { setError(errorText(reason)) }

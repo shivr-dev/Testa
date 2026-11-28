@@ -23,7 +23,7 @@ export function FeedClip({page, relative, item, local, register, signal}:{
   useEffect(()=>{
     let active=true
     const video=element.current
-    void mediaSource(item,local).then(url=>{
+    void mediaSource(item,local,'participant').then(url=>{
       if(active)setSource(url)
     },()=>{
       if(active)latest.current(page,'error',0)

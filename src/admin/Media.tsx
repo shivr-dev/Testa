@@ -50,7 +50,7 @@ export function Media({study}:{study:Study}) {
   }
   async function show(item:Video) {
     setMsg('');setAge(false)
-    try {setPreview({item,source:await mediaSource(item,false),played:false})}
+    try {setPreview({item,source:await mediaSource(item,false,'researcher'),played:false})}
     catch(reason){setMsg(errorText(reason))}
   }
   async function review(verdict:string) {
