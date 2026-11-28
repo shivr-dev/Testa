@@ -1,19 +1,15 @@
-# TimeGap 测试报告
+# testa 测试报告
 
-| 检查 | 执行方式 | 结果 |
-| --- | --- | --- |
-| 类型检查和 lint | `npm run typecheck`、`npm run lint` | 通过 |
-| Vitest | `npm test` | 15 个测试通过，包含科学公式、计时状态、自然断点、协议限制、CSV 转义、数据库权限与幂等事务 |
-| PostgreSQL 迁移集成 | Vitest 运行 PGlite 中的真实 SQL 迁移 | 通过。测试并发发起的请求、组别均衡、版本快照、旧协议恢复、重复事件和数据隔离 |
-| 参与到导出 | Playwright 与本地测试专用 Supabase 接口替身 | 匿名资格、真实媒体播放、断网恢复、估时与问卷、数据库提交、研究者会话查询与 CSV 通过 |
-| PWA 生产路径 | `PAGES_BASE=/TimeGap/ npm run build` 后运行 `node tests/static-smoke.mjs` | 域名根路径和仓库子路径均通过。检查了离线应用壳、图标、manifest、404 和视频缓存边界 |
-| GitHub Actions 配置 | `actionlint .github/workflows/pages.yml` | 通过 |
-| 构建密钥保护 | 使用模拟私密 key 值构建 | 按预期停止构建，输出未回显该值 |
-| 依赖安全扫描 | `npm audit --audit-level=moderate` | 未报告漏洞 |
-| 依赖可重现安装 | `npm ci` | 使用锁定文件安装 |
+| 检查 | 实际结果 |
+| --- | --- |
+| ESLint 与 TypeScript | 通过 |
+| Vitest 和本地 PostgreSQL | 16 项通过。阅读快照防篡改、两项活动时序、区间上下界校验、数据库中点与宽度、缺失原因和 RLS 均有测试 |
+| Chromium | 4 个场景通过，覆盖 7 种视口、两条真实演示视频、阅读、区间估时、TimeAnchor、断网及刷新恢复 |
+| Firefox、WebKit | 各通过一次核心 Pilot 场景。短视频与阅读、区间估计、断网恢复、会话检查和 CSV 导出 |
+| GitHub Pages | Actions 配置经 actionlint 校验。真实公开连接配置下的 `/testa/` 生产构建通过，页面和 PWA 显示 testa，演示入口隐藏，离线壳、404 与图标可用 |
+| Supabase Testa | 7 项迁移成功。线上读回 `testa` Pilot 行，确认 3 个区间字段、3 张结果/材料相关表的 RLS 与私有视频桶。公开研究说明 RPC 成功响应，匿名直读阅读行为返回 HTTP 401 |
+| Supabase Auth 状态 | 在线读取设置确认匿名注册为关闭。尚未进行真实云端匿名参与或录入研究数据 |
 
-测试环境使用本地 PostgreSQL WASM 与测试专用 Auth／Storage HTTP 合约替身。涉及已获授权云项目时需另测真实 JWT、对象存储权限、跨域、文件解码和签发链接。数据库并发测试发起了交叠请求；当前未做独立数据库连接池负载验收。测试夹具不被发布进应用或数据库。
+自动化浏览器场景使用本地 PostgreSQL 和 Supabase 接口测试替身。Supabase 云验证覆盖迁移、配置与拒绝未授权数据读取。iOS Safari、Android Chrome、微信内置浏览器、校园网络与实际云认证仍待现场确认。
 
-Chromium、Firefox 和 WebKit 各通过 4 个浏览器流程。检查覆盖 320、375、390、430、768、1280 和 1440 像素视口、真实媒体、自然断点、断网续传与刷新恢复。WebKit 使用 Linux WPE 测试运行时。iOS Safari、Android Chrome、微信内置浏览器和校园网络尚未真机验证。另见 [交付状态](DELIVERY_REPORT.md)。
-
-已通过包元数据核对直接依赖许可证。运行依赖采用 MIT 或 ISC，测试开发依赖包含 Apache-2.0。具体版本固定在 `package-lock.json`。
+工作流和页面由仓库所有者在 GitHub 发起。Vite 构建通过，主 JS 分包约 515 kB 原始大小、154 kB gzip。当前存在构建器的分包大小提示。

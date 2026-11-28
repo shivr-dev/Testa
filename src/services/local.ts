@@ -1,4 +1,4 @@
-import type { Result, Response, Session, StudyEvent, TimingSegment, TrialSubmission } from '../core/types'
+import type { EstimateInterval, Result, Response, Session, StudyEvent, TimingSegment, TrialSubmission } from '../core/types'
 
 export interface Draft {
   key: string
@@ -8,7 +8,7 @@ export interface Draft {
   sequence: number
   segment?: TimingSegment
   responses?: Response[]
-  estimation?: { times:Record<string,number>; ratings:Response[] }
+  estimation?: { times:Record<string,number>; ratings:Response[]; intervals?:Record<string,EstimateInterval> }
   result?: Result
   running: boolean
 }

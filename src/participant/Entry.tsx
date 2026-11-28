@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, CircleHelp, FlaskConical, Globe2, RotateCcw, ShieldCheck } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand, Orbit } from '../ui/Brand'
 import { errorText, joinStudy, mySessions, rpc, supabase, type StudyInfo } from '../services/backend'
 import { saveSession, sessions } from '../services/local'
@@ -8,19 +8,21 @@ import { demoDefinition } from '../core/templates'
 import { localSession } from '../core/protocol'
 import type { Session } from '../core/types'
 
+const demoAvailable = import.meta.env.DEV || !supabase
+
 export function Landing() {
   return <div className="landing">
     <header className="site-header"><Brand/><nav aria-label="主导航"><Link to="/help">参与说明</Link><Link className="admin-link" to="/admin">研究者入口 <ArrowRight size={15}/></Link></nav></header>
     <main className="landing-main">
       <section className="hero-copy">
         <div className="eyebrow"><span/> CTB JUNIOR 研究项目</div>
-        <h1>探索时间与你<br/>之间的<span>距离。</span></h1>
-        <p>观看几段短视频，体验互动任务，记录你对时间的感受。你的匿名回答将帮助我们了解青少年的日常时间体验。</p>
+        <h1>一起体验<br/>两种<span>内容。</span></h1>
+        <p>浏览几段短视频，阅读一篇文章，再分享你的体验。你可以匿名参与，也可以随时退出。</p>
         <div className="hero-actions">
           <Link to="/join" className="button primary">开始参与 <ArrowRight size={19}/></Link>
           <Link to="/resume" className="button secondary"><RotateCcw size={17}/> 继续参与</Link>
         </div>
-        <Link to="/preview" className="text-action"><FlaskConical size={16}/> 浏览本机技术演示 <ArrowRight size={15}/></Link>
+        {demoAvailable&&<Link to="/preview" className="text-action"><FlaskConical size={16}/> 浏览本机技术演示 <ArrowRight size={15}/></Link>}
       </section>
       <Orbit/>
     </main>
@@ -40,7 +42,7 @@ export function Page({ children, eyebrow, title }: { children: ReactNode; eyebro
 export function Join() {
   const [query] = useSearchParams()
   const navigate = useNavigate()
-  const [slug,setSlug] = useState(query.get('study') ?? '')
+  const [slug,setSlug] = useState(query.get('study') ?? 'testa')
   const [invite,setInvite] = useState('')
   const [grade,setGrade] = useState('')
   const [agreed,setAgreed] = useState(false)
@@ -68,7 +70,7 @@ export function Join() {
     } catch (reason) { setError(errorText(reason)) }
     finally { setBusy(false) }
   }
-  return <Page eyebrow="参与研究" title={info ? '参与说明与同意' : '加入 TimeGap'}>
+  return <Page eyebrow="参与研究" title={info ? '参与说明与同意' : '加入 testa'}>
     {error && <p className="notice error" role="alert">{error}</p>}
     {!supabase ? <div className="notice"><p>当前站点尚未配置研究数据库。</p><Link to="/preview">查看本机技术演示</Link></div> :
       !info ? <form className="stack" onSubmit={lookup}>
@@ -126,8 +128,9 @@ export function DemoEntry() {
       await saveSession(s); navigate('/study/session/'+s.id)
     } catch (reason) { setError(errorText(reason)); setBusy(false) }
   }
-  return <Page eyebrow="本机技术演示" title="体验一轮 TimeGap">
-    <p>用两条真实短片体验滑动、估时、基础时间判断和 TimeAnchor。演示使用缩短的计时参数，所有记录留在当前浏览器。</p>
+  if(!demoAvailable) return <Navigate to="/" replace/>
+  return <Page eyebrow="本机技术演示" title="体验一轮 testa">
+    <p>浏览真实短片、阅读一篇短文，然后填写活动后的问题。演示使用独立配置，记录保存在当前浏览器。</p>
     <div className="demo-details"><FlaskConical size={23}/><div><strong>演示环境</strong><p>正式招募由研究团队通过独立研究代码开放。</p></div></div>
     {error&&<p className="notice error" role="alert">{error}</p>}
     <button className="button primary" disabled={busy} onClick={()=>void enter('standard')}>进入技术演示<ArrowRight size={18}/></button>
@@ -136,13 +139,13 @@ export function DemoEntry() {
 }
 
 export function Information({ kind }: { kind:'help'|'privacy' }) {
-  return <Page eyebrow={kind==='help'?'参与帮助':'数据使用'} title={kind==='help'?'关于参与 TimeGap':'你的数据与选择'}>
+  return <Page eyebrow={kind==='help'?'参与帮助':'数据使用'} title={kind==='help'?'关于参与 testa':'你的数据与选择'}>
     {kind==='help'?<div className="info-list">
       <div><CircleHelp/><section><h2>如何加入</h2><p>使用研究团队提供的研究代码和一次性资格邀请码。先读参与说明，再决定是否加入。</p></section></div>
       <div><Globe2/><section><h2>连接出现问题</h2><p>请保持同一浏览器，网络恢复后返回「继续参与」。视频加载失败时，可按页面指引重试。</p></section></div>
       <div><ShieldCheck/><section><h2>暂停或结束参加</h2><p>每个阶段都有退出入口。需要撤回数据时，请查看参与说明里的研究团队联系渠道及保留政策。</p></section></div>
     </div>:<div className="info-list">
-      <div><ShieldCheck/><section><h2>匿名与记录</h2><p>平台记录匿名编号、经同意的答案、页面可见状态和活动操作。无需姓名、私人账号、相机、麦克风或定位。</p></section></div>
+      <div><ShieldCheck/><section><h2>匿名与记录</h2><p>平台记录匿名编号、经同意的答案、页面可见状态、活动操作及其时长。无需姓名、私人账号、相机、麦克风或定位。</p></section></div>
       <div><Globe2/><section><h2>研究记录的使用</h2><p>每项研究的说明会列出处理范围、保留政策和联系渠道。断网时，待同步记录先保存在当前设备。</p></section></div>
     </div>}
   </Page>

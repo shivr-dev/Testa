@@ -4,11 +4,11 @@ import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
-import { as, database, publish, researcher, studyId } from './postgres-fixture.mjs'
+import { as, database, pairedDefinition, publish, researcher, studyId } from './postgres-fixture.mjs'
 
 const db=await database()
 const testMedia=await readFile(new URL('../public/media/clouds.mp4',import.meta.url))
-await publish(db)
+await publish(db,await pairedDefinition(db))
 const users=new Map()
 const appOrigin='http://127.0.0.1:4173'
 const fakePublishable='sb_publishable_local-browser-fixture-only'
@@ -27,7 +27,8 @@ const tables={
   trials:['id','session_id','step_id','step_index','experiment_type','status','completion_reason','started_at','ended_at','client_ended_at','quality_status','reference_duration_ms','configuration_snapshot'],
   events:['id','session_id','trial_id','step_id','sequence_number','event_type','client_timestamp','monotonic_elapsed_ms','server_received_at','protocol_version','app_version','schema_version','payload'],
   calibration_results:['trial_id','target_duration_ms','actual_stop_duration_ms','signed_error_ms','signed_relative_error','absolute_relative_error'],
-  estimation_results:['trial_id','exposure_trial_id','estimated_duration_ms','reference_actual_duration_ms','estimation_ratio','signed_estimation_error_ms','signed_relative_estimation_error','absolute_relative_estimation_error','passage','interest','engagement','expected'],
+  estimation_results:['trial_id','exposure_trial_id','estimated_duration_ms','estimated_min_ms','estimated_max_ms','estimated_midpoint_ms','estimate_range_width_ms','reference_actual_duration_ms','actual_duration_reference','actual_within_estimated_range','estimation_method_version','estimation_question_order','estimation_response_duration_ms','raw_input','missing_reason','estimation_ratio','signed_estimation_error_ms','signed_relative_estimation_error','absolute_relative_estimation_error','passage','interest','engagement','expected'],
+  reading_results:['trial_id','article_id','article_version','article_position','maximum_scroll_depth','reached_article_end','scroll_count'],
   prediction_results:['trial_id','execution_trial_id','predicted_duration_ms','actual_completion_duration_ms','planning_gap_ms','planning_relative_error'],
   intervention_results:['trial_id','condition','planned_duration_ms','actual_stop_duration_ms','stop_reason','tolerance_ms','signed_stop_gap_ms','absolute_stop_gap_ms','overrun_ms','on_plan_stop','anchor_eligible_ms','anchor_trigger_ms','anchor_boundary','anchor_response','anchor_response_ms'],
   video_playbacks:['id','trial_id','media_id','media_version','playlist_id','feed_position','visit_index','entered_at','left_at','start_position_ms','end_position_ms','effective_playback_ms','buffering_ms','paused_ms','visible_ms','loop_count','muted','leave_reason','error_code'],

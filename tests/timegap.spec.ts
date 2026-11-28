@@ -3,21 +3,36 @@ import { readFile } from 'node:fs/promises'
 
 const fixture='http://127.0.0.1:4174/fixture'
 const press=(page:Page,name:string)=>page.getByRole('button',{name,exact:true}).click({timeout:20000})
-async function answerTime(page:Page,title:string) {
-  await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible()
-  await page.getByLabel('秒',{exact:true}).fill('5')
+async function readAndEstimate(page:Page,title:string) {
   await press(page,'继续')
+  await expect(page.getByRole('heading',{name:'阅读体验',exact:true})).toBeVisible()
+  await expect(page.getByText('最短可能时长',{exact:true})).toHaveCount(0)
+  await press(page,'开始体验')
+  await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible()
+  await expect(page.getByText('最短可能时长',{exact:true})).toHaveCount(0)
+  await press(page,'继续')
+  await press(page,'继续')
+  for(const name of ['短视频','阅读']){
+    await expect(page.getByRole('heading',{name:'回想刚才的'+name+'活动',exact:true})).toBeVisible()
+    await expect(page.getByLabel('最短可能时长 秒',{exact:true})).toHaveValue('')
+    await page.getByLabel('最短可能时长 秒',{exact:true}).fill('5')
+    await page.getByLabel('最长可能时长 秒',{exact:true}).fill('3')
+    await expect(page.getByRole('alert')).toHaveText('最长可能时长不能小于最短可能时长，请检查你的回答。')
+    await page.getByLabel('最长可能时长 秒',{exact:true}).fill('7')
+    await press(page,'确认并继续')
+  }
+  for(let i=0;i<7;i++)await press(page,'跳过')
 }
 async function startFeed(page:Page) {
   await press(page,'开始体验')
   await press(page,'播放视频')
   await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeGreaterThan(.13)
 }
-test('landing and join fit the requested six viewport widths',async({page})=>{
+test('landing and join fit the requested viewport widths',async({page})=>{
   for(const width of [320,375,390,430,768,1280,1440]){
     await page.setViewportSize({width,height:820})
     await page.goto('./#/')
-    await expect(page.getByRole('heading',{name:/探索时间与你\s*之间的距离。/})).toBeVisible()
+    await expect(page.getByRole('heading',{name:/一起体验\s*两种内容。/})).toBeVisible()
     const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
     expect(await fits()).toBe(true)
     await page.getByRole('link',{name:'开始参与'}).click()
@@ -35,10 +50,7 @@ test('local demo plays two real clips and TimeAnchor waits for a natural content
   await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeGreaterThan(.13)
   await press(page,'上一条视频')
   await expect(page.locator('video')).toHaveAttribute('aria-label','飞越云层')
-  await press(page,'继续')
-  await press(page,'继续')
-  await answerTime(page,'你觉得刚才的活动持续了多久？')
-  for(let i=0;i<4;i++)await press(page,'跳过')
+  await readAndEstimate(page,'在城市里听一场雨')
   await press(page,'开始体验')
   await expect(page.getByRole('heading',{name:'凭感觉判断'})).toBeVisible()
   await press(page,'停止')
@@ -72,10 +84,7 @@ test('a real-media Pilot flows through SQL, recovers network sync, and exports a
   await page.context().setOffline(true)
   await expect(page.getByRole('heading',{name:'正在保存本阶段'})).toBeVisible()
   await page.context().setOffline(false)
-  await press(page,'继续')
-  await press(page,'继续')
-  await answerTime(page,'你觉得刚才的活动持续了多久？')
-  for(let i=0;i<4;i++)await press(page,'跳过')
+  await readAndEstimate(page,'阅读测试短文')
   await press(page,'继续')
   await page.getByLabel('流畅',{exact:true}).check()
   await press(page,'继续')
@@ -94,8 +103,8 @@ test('a real-media Pilot flows through SQL, recovers network sync, and exports a
   await expect(researcher.getByRole('heading',{name:'项目概览'})).toBeVisible()
   await researcher.getByLabel('当前研究',{exact:true}).selectOption({label:'TimeGap 技术预试验 · Pilot'})
   await researcher.getByRole('link',{name:'实验会话',exact:true}).click()
-  await expect(researcher.getByText('已记录 4 个阶段')).toBeVisible()
-  const sessionLink=researcher.getByRole('link').filter({hasText:'已记录 4 个阶段'})
+  await expect(researcher.getByText('已记录 5 个阶段')).toBeVisible()
+  const sessionLink=researcher.getByRole('link').filter({hasText:'已记录 5 个阶段'})
   await sessionLink.click()
   await expect(researcher.getByText('video_playing',{exact:true})).toBeVisible()
   await researcher.getByRole('link',{name:'数据导出',exact:true}).click()
@@ -105,17 +114,15 @@ test('a real-media Pilot flows through SQL, recovers network sync, and exports a
   const file=await download
   expect(file.suggestedFilename()).toBe('estimation_results.csv')
   const path=await file.path()
-  expect(await readFile(path,'utf8')).toContain('"5000"')
+  const content=await readFile(path,'utf8')
+  for(const value of ['estimated_min_ms','estimated_max_ms','estimated_midpoint_ms','"5000"','"7000"','"6000"']) expect(content).toContain(value)
   await researcher.close()
 })
 test('interrupted calibration on reload recovers as a fresh attempt',async({page})=>{
   await page.goto('./#/preview')
   await press(page,'进入技术演示')
   await startFeed(page)
-  await press(page,'继续')
-  await press(page,'继续')
-  await answerTime(page,'你觉得刚才的活动持续了多久？')
-  for(let i=0;i<4;i++)await press(page,'跳过')
+  await readAndEstimate(page,'在城市里听一场雨')
   await press(page,'开始体验')
   await expect(page.getByRole('heading',{name:'凭感觉判断'})).toBeVisible()
   await page.waitForTimeout(1150)

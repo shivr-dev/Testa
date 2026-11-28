@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate'
 import { rpc } from '../services/backend'
 import { allRows, participantFields, type Entry, type Study, type Trial, type StudySession } from './data'
+import { retrospectivePairs } from './paired'
 import type { Protocol } from '../core/types'
 
 const outputFields: Record<string,string[]> = {
@@ -9,7 +10,8 @@ const outputFields: Record<string,string[]> = {
   sessions: ['id','participant_id','protocol_id','session_number','app_version','status','current_index','deadline','started_at','ended_at','last_checkpoint_at'],
   trials: ['id','session_id','step_id','step_index','experiment_type','status','completion_reason','started_at','ended_at','client_ended_at','quality_status','reference_duration_ms','configuration_snapshot'],
   calibration_results: ['trial_id','target_duration_ms','actual_stop_duration_ms','signed_error_ms','signed_relative_error','absolute_relative_error'],
-  estimation_results: ['trial_id','exposure_trial_id','estimated_duration_ms','reference_actual_duration_ms','estimation_ratio','signed_estimation_error_ms','signed_relative_estimation_error','absolute_relative_estimation_error','passage','interest','engagement','expected'],
+  estimation_results: ['trial_id','exposure_trial_id','estimated_duration_ms','estimated_min_ms','estimated_max_ms','estimated_midpoint_ms','estimate_range_width_ms','reference_actual_duration_ms','actual_duration_reference','actual_within_estimated_range','estimation_method_version','estimation_question_order','estimation_response_duration_ms','raw_input','missing_reason','estimation_ratio','signed_estimation_error_ms','signed_relative_estimation_error','absolute_relative_estimation_error','passage','interest','engagement','expected'],
+  reading_results:['trial_id','article_id','article_version','article_position','maximum_scroll_depth','reached_article_end','scroll_count'],
   prediction_results: ['trial_id','execution_trial_id','predicted_duration_ms','actual_completion_duration_ms','planning_gap_ms','planning_relative_error'],
   intervention_results: ['trial_id','condition','planned_duration_ms','actual_stop_duration_ms','stop_reason','tolerance_ms','signed_stop_gap_ms','absolute_stop_gap_ms','overrun_ms','on_plan_stop','anchor_eligible_ms','anchor_trigger_ms','anchor_boundary','anchor_response','anchor_response_ms'],
   video_playbacks:['id','trial_id','media_id','media_version','playlist_id','feed_position','visit_index','entered_at','left_at','start_position_ms','end_position_ms','effective_playback_ms','buffering_ms','paused_ms','visible_ms','loop_count','muted','leave_reason','error_code'],
@@ -22,6 +24,11 @@ const formulas:Record<string,string> = {
   signed_error_ms:'actual_stop_duration_ms - target_duration_ms',
   signed_relative_error:'signed_error_ms / target_duration_ms',
   absolute_relative_error:'ABS(signed_relative_error)',
+  estimated_midpoint_ms:'(estimated_min_ms + estimated_max_ms) / 2',
+  estimate_range_width_ms:'estimated_max_ms - estimated_min_ms',
+  paired_ratio_difference:'video estimation ratio - reading estimation ratio',
+  paired_absolute_error_difference:'video absolute relative estimation error - reading absolute relative estimation error',
+  paired_range_width_difference_ms:'video interval width - reading interval width',
   estimation_ratio:'estimated_duration_ms / reference_actual_duration_ms',
   signed_estimation_error_ms:'estimated_duration_ms - reference_actual_duration_ms',
   signed_relative_estimation_error:'signed_estimation_error_ms / reference_actual_duration_ms',
@@ -38,6 +45,9 @@ const labels:Record<string,string> = {
   session_id:'会话主键',protocol_id:'不可变协议版本主键',status:'状态',environment:'研究环境',main_group:'主要随机组别',
   activity_order:'估时活动顺序',intervention_order:'干预条件顺序',playlist_order:'视频集合顺序',anchor_trigger_ms:'提示实际触发时间',
   response_duration_ms:'题目回答时长',actual_stop_duration_ms:'实际停止时长',planned_duration_ms:'计划时长',estimated_duration_ms:'回顾估计时长',
+  estimated_min_ms:'估时区间下界',estimated_max_ms:'估时区间上界',
+  estimated_midpoint_ms:'估时区间中点',estimate_range_width_ms:'估时区间宽度',
+  missing_reason:'估时缺失原因',actual_within_estimated_range:'实际时长是否落在估时区间内',
   reference_actual_duration_ms:'协议指定的实际时长',effective_playback_ms:'有效媒体播放时长',overrun_ms:'超时量',
   signed_stop_gap_ms:'带方向停止偏差',estimation_ratio:'估时比例',passage:'主观时间流逝感',interest:'趣味性',engagement:'投入程度',
   elapsed_ms:'连续经过时间',foreground_ms:'前台时间',active_ms:'有效运行时间',effective_ms:'有效媒体播放时间',hidden_ms:'页面隐藏时间',
@@ -121,7 +131,10 @@ export async function exportData(study:Study,protocol:Protocol|undefined,file:st
   const fileMap:Record<string,Uint8Array>=Object.fromEntries(Object.entries(tables).map(([name,data])=>[name+'.csv',strToU8(csv(outputFields[name],data))]))
   fileMap['analysis_long.csv']=strToU8(csv(longColumns,long))
   fileMap['analysis_wide.csv']=strToU8(csv(expanded.columns,expanded.values))
-  const sources={...outputFields,analysis_long:longColumns,analysis_wide:expanded.columns}
+  const pairColumns=['retrospective_pair_id','participant_id','session_id','protocol_id','video_trial_id','reading_trial_id',
+    'video_estimation_ratio','reading_estimation_ratio','paired_ratio_difference','paired_absolute_error_difference','paired_range_width_difference_ms']
+  fileMap['retrospective_pairs.csv']=strToU8(csv(pairColumns,retrospectivePairs(tables.estimation_results,tables.trials,tables.sessions)))
+  const sources={...outputFields,analysis_long:longColumns,analysis_wide:expanded.columns,retrospective_pairs:pairColumns}
   fileMap['data_dictionary.csv']=strToU8(csv(['table','field','meaning_zh','meaning_en','type','unit','range','missing','source','formula','protocol_version'],
     Object.entries(sources).flatMap(([table,fields])=>fields.map(field=>{
       const key=field.split('__').at(-1)!
@@ -144,6 +157,6 @@ export async function exportData(study:Study,protocol:Protocol|undefined,file:st
   }
   for (const [name,value] of Object.entries(jsons)) fileMap[name]=strToU8(JSON.stringify(value,null,2))
   const zip=zipSync(fileMap,{level:3})
-  download(`TimeGap-${study.slug}-${study.environment}.zip`,new Uint8Array(zip).buffer,'application/zip')
+  download(`testa-${study.slug}-${study.environment}.zip`,new Uint8Array(zip).buffer,'application/zip')
 }
 export const exportTables=Object.keys(outputFields)

@@ -9,6 +9,7 @@ import { Page } from '../participant/Entry'
 import { issueInvite, rows, studies, type Entry, type Study } from './data'
 import { Empty, Loading, Pager, RawTable, Stamp, useLoad } from './ui'
 import { Protocols, Surveys } from './ProtocolEditor'
+import { ReadingLibrary } from './ReadingLibrary'
 import { Media, Playlists } from './Media'
 import { Overview, Participants, Quality, Sessions } from './Records'
 import { Analytics, Exports } from './Analytics'
@@ -21,6 +22,7 @@ const nav=[
   {id:'sessions',title:'实验会话',icon:Activity},
   {id:'media',title:'视频资源',icon:Film},
   {id:'playlists',title:'视频集合',icon:Layers3},
+  {id:'reading',title:'阅读材料',icon:BookOpen},
   {id:'surveys',title:'研究问卷',icon:BookOpen},
   {id:'quality',title:'质量复核',icon:ClipboardCheck},
   {id:'analytics',title:'研究分析',icon:BarChart3},
@@ -89,7 +91,7 @@ function Workspace({onSignOut,signOutError}:{onSignOut:()=>void;signOutError:str
     {mobileOpen&&<button className="sidebar-dismiss" aria-label="关闭导航" onClick={()=>setMobileOpen(false)}/>}
     <main className="admin-main">
       <header className="admin-top"><button className="icon-button mobile-menu" aria-label="打开研究导航" onClick={()=>setMobileOpen(!mobileOpen)}><Menu size={22}/></button>
-        <span>TimeGap 工作台 <span className="crumb-slash">/</span> {page.title}</span>{active&&<Stamp value={active.environment}/>}</header>
+        <span>testa 工作台 <span className="crumb-slash">/</span> {page.title}</span>{active&&<Stamp value={active.environment}/>}</header>
       <div className="admin-content"><div className="admin-title"><div className="eyebrow"><span/> 研究工作台</div><h1>{page.title}</h1>
         {active&&<label className="study-switch"><span className="sr-only">当前研究</span><select aria-label="当前研究" value={active.id} onChange={e=>setStudyId(e.target.value)}>
           {projects.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.environment==='formal'?'正式':'Pilot'}</option>)}</select></label>}</div>
@@ -103,7 +105,7 @@ function Workspace({onSignOut,signOutError}:{onSignOut:()=>void;signOutError:str
           <Route path="participants" element={<Participants study={active}/>}/>
           <Route path="sessions" element={<Sessions study={active}/>}/><Route path="sessions/:id" element={<SessionRoute study={active}/>}/>
           <Route path="media" element={<Media study={active}/>}/><Route path="playlists" element={<Playlists study={active}/>}/>
-          <Route path="surveys" element={<Surveys study={active}/>}/><Route path="quality" element={<Quality study={active}/>}/>
+          <Route path="reading" element={<ReadingLibrary study={active}/>}/><Route path="surveys" element={<Surveys study={active}/>}/><Route path="quality" element={<Quality study={active}/>}/>
           <Route path="analytics" element={<Analytics study={active}/>}/><Route path="data" element={<Sessions study={active}/>}/>
           <Route path="exports" element={<Exports study={active}/>}/><Route path="settings" element={<Recruit study={active}/>}/>
           <Route path="audit" element={<Audit study={active}/>}/><Route path="*" element={<Overview study={active}/>}/>
@@ -139,7 +141,7 @@ function Recruit({study}:{study:Study}){
     <section className="dash-card admin-form"><h2>参与入口</h2>{invite?<><img className="qr" src={invite.qr} alt="进入研究说明的二维码"/>
       <label>参与链接<input readOnly value={invite.link} onFocus={e=>e.target.select()}/></label>
       <label>一次性资格码<input readOnly className="mono" value={invite.code} onFocus={e=>e.target.select()}/></label>
-      <a className="text-action" href={invite.qr} download={'TimeGap-'+study.slug+'.png'}><Download size={16}/>下载二维码</a></>:<Empty title="生成后显示链接与二维码"/>}</section>
+      <a className="text-action" href={invite.qr} download={'testa-'+study.slug+'.png'}><Download size={16}/>下载二维码</a></>:<Empty title="生成后显示链接与二维码"/>}</section>
   </div>
 }
 function Audit({study}:{study:Study}){

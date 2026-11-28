@@ -1,7 +1,7 @@
 export type Environment = 'development' | 'demo' | 'pilot' | 'formal'
 export type Status = 'draft' | 'pilot' | 'approved' | 'active' | 'archived'
 export type StepKind = 'information' | 'consent' | 'time_calibration' | 'video_exposure' |
-  'interactive_activity' | 'time_estimation' | 'task_prediction' | 'task_execution' |
+  'interactive_activity' | 'reading_exposure' | 'time_estimation' | 'task_prediction' | 'task_execution' |
   'subjective_rating' | 'autonomous_stop' | 'time_anchor' | 'survey' | 'break' | 'completion'
 export type StopReason = 'voluntary_stop' | 'anchor_stop' | 'safety_cap' | 'technical_error' |
   'participant_withdrawal' | 'interruption' | 'protocol_abort' | 'fixed_exposure' | 'completed'
@@ -31,6 +31,34 @@ export interface Playlist {
   videos: Video[]
   repeat: boolean
   strategy: 'fixed' | 'balanced' | 'shuffled'
+}
+export interface ReadingArticle {
+  id: string
+  title: string
+  content: string
+  language: 'zh' | 'en' | 'other'
+  source: string
+  license: string
+  version: number
+  content_hash?: string
+  length_count?: number
+  length_method?: string
+  review_status?: 'draft' | 'approved'
+}
+export interface ReadingVisit {
+  article_id: string
+  article_version: number
+  maximum_scroll_depth: number
+  reached_article_end: boolean
+  scroll_count: number
+}
+export type EstimateMissing = 'unable' | 'unsure' | 'declined'
+export interface EstimateInterval {
+  estimated_min_ms?: number
+  estimated_max_ms?: number
+  missing_reason?: EstimateMissing
+  response_duration_ms?: number
+  raw_input?: { unit: 'split' | 'seconds'; minimum: string[]; maximum: string[] }
 }
 export interface Question {
   id: string
@@ -88,6 +116,11 @@ export interface Step {
   tolerance_ms?: number
   anchor?: AnchorConfig
   measure?: string[]
+  reading_articles?: ReadingArticle[]
+  reading_policy?: 'reread' | 'next' | 'wait' | 'finish'
+  estimation_method?: 'interval_v1'
+  allow_missing_estimate?: boolean
+  estimation_order?: 'activity' | 'video_first' | 'reading_first' 
   technical_pilot?: boolean
   max_answer_ms?: number
   questions?: Question[]
@@ -198,7 +231,8 @@ export interface Result {
   segments?: TimingSegment[]
   playbacks?: Playback[]
   responses?: Response[]
-  estimates?: { step_id: string; estimated_ms?: number; passage?: number; interest?: number; engagement?: number; expected?: string; reference_ms?: number }[]
+  reading?: ReadingVisit[]
+  estimates?: (EstimateInterval & { step_id: string; estimated_ms?: number; passage?: number; interest?: number; engagement?: number; expected?: string; reference_ms?: number })[]
   prediction_ms?: number
   anchor?: { eligible_ms: number | null; trigger_ms: number | null; boundary: string | null; response: string | null; response_ms: number | null }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, CircleCheck, Clock3, FlaskConical, LogOut, ShieldCheck, WifiOff } from 'lucide-react'
+import { ArrowRight, CircleCheck, Layers, FlaskConical, LogOut, ShieldCheck, WifiOff } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { appVersion, beginTrial, errorText, mySessions } from '../services/backend'
 import { deleteDraft, enqueue, getDraft, getSession, outbox, saveDraft, saveLocalRecord, saveSession, type Draft } from '../services/local'
@@ -11,6 +11,7 @@ import { transition, type Phase } from '../core/state'
 import type { Response, Result, Session, Step, StopReason, StudyEvent, TrialSubmission } from '../core/types'
 import { Brand } from '../ui/Brand'
 import { Estimates, Questions, Rest, TimeInput } from './Survey'
+import { Reading } from './Reading'
 import { orderedMedia, VideoFeed } from './VideoFeed'
 
 const localOnly = (session:Session) => session.environment==='development'||session.environment==='demo'
@@ -100,7 +101,13 @@ export default function Runner() {
   if (!session||!exclusive) return <main className="small-page"><Brand/><h1>恢复研究会话</h1>
     <p role={error?'alert':'status'}>{error||'正在验证会话…'}</p><Link to="/resume">返回已有会话</Link>
     {error&&<button className="button secondary" onClick={()=>{setError('');setRequest(request+1)}}>重试</button>}</main>
-  const current=session.steps[session.index]
+  const actual=session.steps[session.index]
+  const neutralBreak=actual?.type==='break'&&session.steps.some(step=>{
+    if(step.estimation_method!=='interval_v1'||!step.measure)return false
+    const positions=step.measure.map(id=>session.steps.findIndex(activity=>activity.id===id))
+    return positions.length===2&&positions.every(i=>i>=0)&&session.index>Math.min(...positions)&&session.index<Math.max(...positions)
+  })
+  const current=neutralBreak?{...actual,title:'准备好后继续',instruction:'',minimum_ms:undefined}:actual
   return <div className="runner">
     <header className="runner-header"><Brand/><div className="runner-nav">
       {localOnly(session)&&<span className="mode-tag"><FlaskConical size={14}/> {session.environment==='development'?'开发验证':'本机演示'}</span>}
@@ -161,6 +168,8 @@ function StepRunner({session,step,onProgress,exitOpen}:{
   const key=keyFor(session)
   const timed=timedKinds.includes(step.type)
   const isVideo=videoKinds.includes(step.type)
+  const isReading=step.type==='reading_exposure'
+  const loadsResources=isVideo||isReading
   const [activity,setActivity]=useState(false)
   const [technicalNotice,setTechnicalNotice]=useState('')
   const adapterMount=useRef<HTMLDivElement>(null)
@@ -199,7 +208,8 @@ function StepRunner({session,step,onProgress,exitOpen}:{
       if (local) {
         await saveLocalRecord(body)
         await deleteDraft(key)
-        const success=!['interruption','technical_error','protocol_abort'].includes(value.reason)
+        const success=!['interruption','technical_error','protocol_abort'].includes(value.reason) &&
+          !(value.reason==='safety_cap'&&(isReading||step.type==='video_exposure'))
         if (!success) {
           reset('刚才的活动已中断。可以从本阶段重新开始。')
           return
@@ -299,12 +309,12 @@ function StepRunner({session,step,onProgress,exitOpen}:{
   const cap=useRef(stopSimple)
   cap.current=stopSimple
   useEffect(()=>{
-    if(phase!=='RUNNING'||!timed||isVideo||answered||pending)return
+    if(phase!=='RUNNING'||!timed||loadsResources||answered||pending)return
     const timer=setInterval(()=>{
       if(performance.now()>=deadline||clock.getElapsed().elapsed_ms>=step.maximum_ms!)cap.current('safety_cap')
     },65)
     return ()=>clearInterval(timer)
-  },[phase,timed,isVideo,clock,step.maximum_ms,deadline,answered,pending])
+  },[phase,timed,loadsResources,clock,step.maximum_ms,deadline,answered,pending])
 
   useEffect(()=>{
     if(!exitOpen||!activity||pending||answered||!timed)return
@@ -349,10 +359,10 @@ function StepRunner({session,step,onProgress,exitOpen}:{
         return
       }
       draft.current={key,trial:result.trial_id,index:session.index,started_at:result.started_at,sequence:existing?.sequence??0,
-        running:timed&&!isVideo,responses:existing?.responses,estimation:existing?.estimation}
-      if(timed&&!isVideo) clock.start(!document.hidden)
+        running:timed&&!loadsResources,responses:existing?.responses,estimation:existing?.estimation}
+      if(timed&&!loadsResources) clock.start(!document.hidden)
       await saveDraft(draft.current)
-      if(isVideo)go('LOADING_RESOURCES')
+      if(loadsResources)go('LOADING_RESOURCES')
       else {go('READY');go('RUNNING')}
       log('trial_started')
       if(step.type==='completion') setDisplayFinish(true)
@@ -363,7 +373,7 @@ function StepRunner({session,step,onProgress,exitOpen}:{
   function eventStarted(){
     if(currentPhase.current==='LOADING_RESOURCES'){go('READY');go('RUNNING')}
     if (draft.current) draft.current.running=true
-    log('media_timing_started');checkpoint()
+    log(isReading?'reading_timing_started':'media_timing_started');checkpoint()
   }
   function saveAnswers(value:Response[]) {
     if(draft.current){ draft.current.responses=value;checkpoint() }
@@ -373,6 +383,8 @@ function StepRunner({session,step,onProgress,exitOpen}:{
     <h1>正在保存本阶段</h1><p>{error||'正在检查记录同步状态。'}</p>
     {!local&&<button className="button secondary" onClick={()=>void flush().catch(reason=>setError(errorText(reason)))}>立即重试</button>}
   </div></main>
+  if(activity&&isReading)return <Reading step={step} clock={clock} deadline={deadline} paused={exitOpen}
+    emit={log} onStarted={eventStarted} onFinish={value=>void submit(value)}/>
   if(activity&&isVideo&&list)return <main className="media-stage">
     <VideoFeed step={step} list={list} items={orderedMedia(list,session.id,session.assignment.playlist_order==='BA')} local={local}
       clock={clock} emit={log} onRunning={eventStarted} onFinish={value=>void submit(value)} deadline={deadline} control={control}/>
@@ -384,7 +396,7 @@ function StepRunner({session,step,onProgress,exitOpen}:{
       {!draftReady ? <p role="status">正在准备阶段…</p> :
         displayFinish?<><div className="step-symbol"><CircleCheck size={28}/></div><h1>{step.title}</h1><p>感谢你花时间参与。</p>
           <button className="button primary" onClick={()=>void submit({reason:'completed'})}>保存并完成<ArrowRight size={18}/></button></> :
-        !activity?<><div className="step-symbol"><Clock3 size={26}/></div><h1>{step.title}</h1>
+        !activity?<><div className="step-symbol"><Layers size={26}/></div><h1>{step.title}</h1>
           {step.instruction&&<p>{step.instruction}</p>}
           {step.type==='time_calibration'&&<div className="target-amount"><strong>{(step.target_ms??0)/1000}</strong> 秒</div>}
           {(step.type==='time_anchor'||step.type==='autonomous_stop')&&<div className="notice">本轮计划观看 {(step.planned_ms??0)/1000} 秒。</div>}
@@ -394,7 +406,8 @@ function StepRunner({session,step,onProgress,exitOpen}:{
         step.type==='survey'?<Questions questions={step.questions??[]} saved={draft.current?.responses} seed={session.id} onCheckpoint={saveAnswers}
           onDone={responses=>void submit({reason:'completed',responses})}/> :
         step.type==='time_estimation'||step.type==='subjective_rating'?<Estimates
-          ids={session.steps.filter(s=>step.measure?.includes(s.id)).map(s=>s.id)}
+          activities={session.steps.filter(s=>step.measure?.includes(s.id))}
+          method={step.estimation_method} order={step.estimation_order} allowMissing={step.allow_missing_estimate}
           maximum={step.max_answer_ms} subjectiveOnly={step.type==='subjective_rating'} saved={draft.current?.estimation}
           checkpoint={value=>{if(draft.current){draft.current.estimation=value;checkpoint()}}}
           onDone={estimates=>void submit({reason:'completed',estimates})}/>:

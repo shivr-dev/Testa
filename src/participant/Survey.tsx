@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, ChevronLeft } from 'lucide-react'
-import type { Question, Response, Result } from '../core/types'
+import type { EstimateInterval, EstimateMissing, Question, Response, Result, Step } from '../core/types'
 
 function orderOptions(question: Question, seed: string) {
   const list = question.options ?? []
@@ -96,16 +96,93 @@ export function TimeInput({ title, max = 14400000, onTime }: {title:string;max?:
   </form>
 }
 
-export function Estimates({ ids, maximum, subjectiveOnly, checkpoint, saved, onDone }: {
-  ids:string[];maximum?:number;subjectiveOnly:boolean;
-  saved?:{times:Record<string,number>;ratings:Response[]};
-  checkpoint:(value:{times:Record<string,number>;ratings:Response[]})=>void;
+function IntervalInput({label,max,allowMissing,saved,onDone,onBack}: {
+  label:string;max:number;allowMissing?:boolean;saved?:EstimateInterval;onDone:(answer:EstimateInterval)=>void;onBack?:()=>void
+}) {
+  const [shownAt]=useState(()=>performance.now())
+  const [unit,setUnit]=useState<'split'|'seconds'>(saved?.raw_input?.unit??'split')
+  const [min,setMin]=useState(saved?.raw_input?.minimum??['',''])
+  const [maxValue,setMax]=useState(saved?.raw_input?.maximum??['',''])
+  const [missing,setMissing]=useState<EstimateMissing|''>(saved?.missing_reason??'')
+  const convert=(raw:string[])=>{
+    if(!raw.some(value=>value.trim()))return NaN
+    const values=raw.map(Number)
+    if(values.some(v=>!Number.isFinite(v)||v<0)||unit==='split'&&(!Number.isInteger(values[0])||values[1]>=60))return NaN
+    return Math.round((unit==='split'?values[0]*60+values[1]:values[0])*1000)
+  }
+  const small=convert(min), large=convert(maxValue)
+  const reversed=Number.isFinite(small)&&Number.isFinite(large)&&small>large
+  const valid=Boolean(missing)||Number.isFinite(small)&&Number.isFinite(large)&&!reversed&&large<=max
+  const bounds=(text:string,values:string[],update:(v:string[])=>void)=>(
+    <fieldset className="estimate-bound" disabled={!!missing}><legend>{text}</legend>
+      <div className="time-input">{(unit==='split'?['分钟','秒']:['秒']).map((measure,index)=><label key={measure}>
+        {measure}<input aria-label={text+' '+measure} type="number" min={0} step={measure==='分钟'?1:0.001}
+          inputMode={measure==='分钟'?'numeric':'decimal'} value={values[index]??''}
+          onChange={event=>update(index===0?[event.target.value,values[1]??'']:[values[0],event.target.value])}/>
+      </label>)}</div>
+    </fieldset>
+  )
+  return <form className="stack task-form" onSubmit={event=>{
+    event.preventDefault()
+    if(!valid)return
+    const response_duration_ms=performance.now()-shownAt
+    onDone(missing?{missing_reason:missing,response_duration_ms}:{
+      estimated_min_ms:small,estimated_max_ms:large,response_duration_ms,
+      raw_input:{unit,minimum:unit==='split'?min:[min[0]],maximum:unit==='split'?maxValue:[maxValue[0]]},
+    })
+  }}>
+    <h1>回想刚才的{label}活动</h1>
+    <p>根据自己的感觉，填写这项活动可能持续的时间范围。</p>
+    <label>输入方式<select value={unit} onChange={event=>{
+      const next=event.target.value as typeof unit
+      const change=(values:string[])=>{
+        const ms=convert(values)
+        if(!Number.isFinite(ms))return ['','']
+        return next==='split'?[String(Math.floor(ms/60000)),String((ms%60000)/1000)]:[String(ms/1000),'']
+      }
+      setMin(change(min));setMax(change(maxValue));setUnit(next)
+    }}><option value="split">分钟与秒</option><option value="seconds">仅秒数</option></select></label>
+    {bounds('最短可能时长',min,setMin)}
+    {bounds('最长可能时长',maxValue,setMax)}
+    {allowMissing&&<label>如果无法填写时长<select value={missing} onChange={event=>setMissing(event.target.value as typeof missing)}>
+      <option value="">填写时长</option><option value="unable">无法估计</option><option value="unsure">不确定</option><option value="declined">不愿回答</option>
+    </select></label>}
+    {reversed&&<p role="alert">最长可能时长不能小于最短可能时长，请检查你的回答。</p>}
+    {Number.isFinite(large)&&large>max&&<p role="alert">最长可能时长超出可输入范围。</p>}
+    <div className="hero-actions">
+      {onBack&&<button type="button" className="button secondary" onClick={onBack}>返回上一项</button>}
+      <button className="button primary" disabled={!valid}>确认并继续<ArrowRight size={18}/></button>
+    </div>
+  </form>
+}
+
+export function Estimates({ activities, method, order, allowMissing, maximum, subjectiveOnly, checkpoint, saved, onDone }: {
+  activities:Step[];method?: Step['estimation_method'];order?: Step['estimation_order'];allowMissing?:boolean;maximum?:number;subjectiveOnly:boolean;
+  saved?:{times:Record<string,number>;ratings:Response[];intervals?:Record<string,EstimateInterval>};
+  checkpoint:(value:{times:Record<string,number>;ratings:Response[];intervals?:Record<string,EstimateInterval>})=>void;
   onDone:(value:Result['estimates'])=>void
 }) {
   const [times,setTimes]=useState<Record<string,number>>(saved?.times??{})
   const [ratings,setRatings]=useState<Response[]>(saved?.ratings??[])
+  const ordered=order==='reading_first'||order==='video_first'?[...activities].sort((a,b)=>{
+    const preferred=order==='reading_first'?'reading_exposure':'video_exposure'
+    return Number(b.type===preferred)-Number(a.type===preferred)
+  }):activities
+  const ids=ordered.map(activity=>activity.id)
+  const [intervals,setIntervals]=useState<Record<string,EstimateInterval>>(saved?.intervals??{})
+  const [revisit,setRevisit]=useState<number>()
+  const next=ids.findIndex(id=>!intervals[id])
+  const active=revisit??next
+  if(!subjectiveOnly&&method==='interval_v1'&&active>=0)return <IntervalInput key={ids[active]}
+    label={ordered[active].type==='reading_exposure'?'阅读':'短视频'} max={maximum??14400000}
+    saved={intervals[ids[active]]} allowMissing={allowMissing} onBack={active>0?()=>setRevisit(active-1):undefined}
+    onDone={answer=>{
+      const updated={...intervals,[ids[active]]:answer}
+      setIntervals(updated);setRevisit(revisit!==undefined&&revisit+1<ids.length?revisit+1:undefined)
+      checkpoint({times,ratings,intervals:updated})
+    }}/>
   const index=ids.findIndex(id=>times[id]===undefined)
-  if (!subjectiveOnly && index>=0) return <TimeInput key={ids[index]} max={maximum}
+  if (!subjectiveOnly && method!=='interval_v1' && index>=0) return <TimeInput key={ids[index]} max={maximum}
     title={ids.length===1?'你觉得刚才的活动持续了多久？':`你觉得第 ${index+1} 项活动持续了多久？`}
     onTime={value=>{const updated={...times,[ids[index]]:value};setTimes(updated);checkpoint({times:updated,ratings})}}/>
   const dimensions=[['passage','时间给你的感觉是怎样流逝的？','非常慢','非常快'],['interest','这项活动有多有趣？','非常无聊','非常有趣'],['engagement','你有多投入？','完全没有投入','非常投入']]
@@ -115,10 +192,10 @@ export function Estimates({ ids, maximum, subjectiveOnly, checkpoint, saved, onD
   })))
   items.push({id:'expected',version:1,text:'在活动过程中，你是否已预料到会被问活动持续时间？',type:'single',
     options:[{id:'yes',label:'是'},{id:'no',label:'否'},{id:'unsure',label:'不确定'},{id:'declined',label:'不愿回答'}]})
-  return <Questions questions={items} seed="estimation" saved={ratings} onCheckpoint={updated=>{setRatings(updated);checkpoint({times,ratings:updated})}} onDone={answers=>{
+  return <Questions questions={items} seed="estimation" saved={ratings} onCheckpoint={updated=>{setRatings(updated);checkpoint({times,ratings:updated,intervals})}} onDone={answers=>{
     const value=(id:string)=>answers.find(row=>row.question_id===id)?.option_ids?.[0]
     const rating=(id:string)=>value(id)===undefined?undefined:Number(value(id))
-    onDone(ids.map(id=>({step_id:id,estimated_ms:times[id],passage:rating(id+'__passage'),
+    onDone(ids.map(id=>({step_id:id,...intervals[id],estimated_ms:times[id],passage:rating(id+'__passage'),
       interest:rating(id+'__interest'),engagement:rating(id+'__engagement'),expected:value('expected')})))
   }}/>
 }

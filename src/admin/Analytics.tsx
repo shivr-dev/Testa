@@ -1,3 +1,4 @@
+import { retrospectivePairs } from './paired'
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { describe, pearson } from '../core/metrics'
@@ -53,23 +54,16 @@ export function Analytics({study}:{study:Study}){
   })
   const summary=describe(byPerson.map(row=>seconds(row.value)))
   const validAnchor=eligible.filter(row=>row.condition==='anchor')
+  const intervalPairs=retrospectivePairs(eligible,collection?.trials??[],collection?.sessions??[])
   const pairPoints:Point[]=type==='stopping'?subjects.flatMap(p=>{
     const own=eligible.filter(r=>r.subject_id===p.id)
     const ordinary=own.find(r=>r.condition==='ordinary')
     const anchor=own.find(r=>r.condition==='anchor')
     return number(ordinary?.overrun_ms)&&number(anchor?.overrun_ms)?
       [{id:String(p.participant_code),x:seconds(ordinary.overrun_ms),y:seconds(anchor.overrun_ms)}]:[]
-  }):type==='estimation'?subjects.flatMap(p=>{
-    const own=eligible.filter(r=>r.subject_id===p.id&&number(r.estimation_ratio))
-    const compare=selectedProtocol?.definition.pairs.find(row=>row.kind==='activity')
-    if(!compare)return []
-    const ratio=(id:string)=>{
-      const rows=own.filter(r=>data.data?.trials.some(t=>t.id===r.exposure_trial_id&&t.step_id===id))
-      return rows.length?rows.reduce((sum,row)=>sum+Number(row.estimation_ratio),0)/rows.length:null
-    }
-    const a=ratio(compare.a),b=ratio(compare.b)
-    return a!==null&&b!==null?[{id:String(p.participant_code),x:a,y:b}]:[]
-  }):[]
+  }):type==='estimation'?intervalPairs.flatMap(row=>
+    number(row.video_estimation_ratio)&&number(row.reading_estimation_ratio)?
+      [{id:String(row.retrospective_pair_id),x:row.reading_estimation_ratio,y:row.video_estimation_ratio}]:[]):[]
   const pairSummary=describe(pairPoints.map(p=>p.y-p.x))
   const surveyDefinitions=selectedProtocol?.definition.steps.flatMap(s=>(s.questions??[]).filter(q=>['scale5','scale7','number','time'].includes(q.type)))??[]
   const chosenQuestion=surveyDefinitions.find(q=>q.id===question)
@@ -101,14 +95,19 @@ export function Analytics({study}:{study:Study}){
         {summary&&<Scatter id={'metric-'+type} points={byPerson.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))}
           x={type==='estimation'?'实际时长（秒）':'目标或预计时长（秒）'} y={type==='estimation'?'估计时长（秒）':'实际时长（秒）'}/>}
         <button className="button secondary small" onClick={()=>setShowTable(!showTable)}>{showTable?'收起试次表':'查看试次数据表'}</button>
-        {showTable&&<RawTable data={obs} fields={ [['participant','参与者'],[spec.x,'参考（ms）'],[spec.y,'结果（ms）'],[spec.field,'带方向偏差（ms）'],['eligible','纳入']] }/>}
+        {showTable&&<RawTable data={obs} fields={ [['participant','参与者'],[spec.x,'参考（ms）'],[spec.y,'结果（ms）'],[spec.field,'带方向偏差（ms）'],
+          ...(type==='estimation'?[['estimated_min_ms','最短（ms）'],['estimated_max_ms','最长（ms）'],['missing_reason','缺失原因']] as [string,string][]:[]),['eligible','纳入']] }/>}
       </div>
       {type==='stopping'&&<div className="dash-card admin-form"><h2>按分配条件比较</h2>
         <p>普通模式 {eligible.filter(r=>r.condition==='ordinary').length} 轮 · TimeAnchor {validAnchor.length} 轮 · 提示展示 {validAnchor.filter(r=>number(r.anchor_trigger_ms)).length} 轮 · 安全上限结束 {eligible.filter(r=>r.stop_reason==='safety_cap').length} 轮。</p>
         <p>显示后选择结束 {validAnchor.filter(r=>r.anchor_response==='stop').length} 轮，选择继续 {validAnchor.filter(r=>r.anchor_response==='continue').length} 轮。配对包含提醒未触发的干预轮。</p>
       </div>}
-      {pairSummary&&<div className="dash-card admin-form"><h2>个体配对比较</h2><p>有效配对 {pairSummary.n} 人。B − A 中位数 {pairSummary.median.toFixed(3)}{type==='stopping'?' 秒':'（比值）'}。</p>
-        <Scatter id={'pair-'+type} points={pairPoints} x={type==='stopping'?'普通超时量（秒）':'活动 A 估时比'} y={type==='stopping'?'TimeAnchor 超时量（秒）':'活动 B 估时比'}/></div>}
+      {pairSummary&&<div className="dash-card admin-form"><h2>个体配对比较</h2><p>有效配对 {pairSummary.n} 人。{type==='stopping'?'TimeAnchor − 普通':'短视频 − 阅读'} 中位数 {pairSummary.median.toFixed(3)}{type==='stopping'?' 秒':'（比值）'}。</p>
+        <Scatter id={'pair-'+type} points={pairPoints} x={type==='stopping'?'普通超时量（秒）':'阅读估时比'} y={type==='stopping'?'TimeAnchor 超时量（秒）':'短视频估时比'}/></div>}
+      {type==='estimation'&&intervalPairs.length>0&&<div className="dash-card admin-form"><h2>区间配对明细</h2>
+        <RawTable data={intervalPairs.map(row=>({...row,participant:subjects.find(p=>p.id===row.participant_id)?.participant_code}))}
+          fields={ [['participant','参与者'],['paired_ratio_difference','估时比例差'],['paired_absolute_error_difference','绝对相对误差差'],
+            ['paired_range_width_difference_ms','区间宽度差（ms）']] }/></div>}
       <div className="dash-card admin-form"><h2>社会环境与行为偏差</h2>
         <label>选择数值或量表题<select value={question} onChange={e=>setQuestion(e.target.value)}><option value="">选择一个问题</option>{surveyDefinitions.map(q=><option key={q.id} value={q.id}>{q.dimension? q.dimension+' · ':''}{q.text}</option>)}</select></label>
         {question&&<p>Pearson r = {correlation.r===null?'不可估计':correlation.r.toFixed(3)}，有效人数 {correlation.n}。仅使用同时具备可用回答与行为指标的参与者，用于探索关联。</p>}

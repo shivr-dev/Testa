@@ -1,4 +1,4 @@
-name: Build and deploy TimeGap
+name: Build and deploy testa
 on:
   push:
     branches: [main]
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: timegap-pages
+  group: testa-pages
   cancel-in-progress: false
 
 jobs:
@@ -29,11 +29,17 @@ jobs:
       - run: npm run lint
       - run: npm test
       - name: Build with the GitHub Pages project path
-        run: npm run build
+        shell: bash
+        run: |
+          if [[ -n "$TESTA_SUPABASE_URL" || -n "$TESTA_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            export VITE_SUPABASE_URL="$TESTA_SUPABASE_URL"
+            export VITE_SUPABASE_PUBLISHABLE_KEY="$TESTA_SUPABASE_PUBLISHABLE_KEY"
+          fi
+          npm run build
         env:
           PAGES_BASE: '${{ steps.pages.outputs.base_path }}/'
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          TESTA_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          TESTA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_APP_VERSION: ${{ github.sha }}
       - uses: actions/upload-pages-artifact@v4
         with:

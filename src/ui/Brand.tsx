@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import { ArrowDownRight } from 'lucide-react'
 export function Brand({ light = false }: { light?: boolean }) {
-  return <Link className={'brand'+(light?' brand-light':'')} to="/" aria-label="TimeGap 首页">
-    <span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span>TimeGap<small>研究平台</small></span>
+  return <Link className={'brand'+(light?' brand-light':'')} to="/" aria-label="testa 首页">
+    <span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span>testa<small>研究平台</small></span>
   </Link>
 }
 export function Orbit() {
@@ -13,6 +13,6 @@ export function Orbit() {
       <div className="orbit-core"/>
     </div>
     <span className="orbit-point point-a"/><span className="orbit-point point-b"/><span className="orbit-cross cross-a">+</span><span className="orbit-cross cross-b">+</span>
-    <div className="art-caption"><span>时间感知 · 自主掌控</span><ArrowDownRight size={18}/></div>
+    <div className="art-caption"><span>短视频 · 阅读</span><ArrowDownRight size={18}/></div>
   </div>
 }

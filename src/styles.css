@@ -270,3 +270,12 @@ td { overflow-wrap: anywhere; }
   .notice,.timeline-row { overflow-wrap: anywhere; }.timeline-row { grid-template-columns: 65px minmax(0,1fr); }.timeline-row code { grid-column: 2; }
 }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+.reading-stage { height: calc(100dvh - 85px); min-height: 220px; padding-inline: 16px; background: #fbfaf5; }
+.reading-stage > [role=status] { text-align: center; padding-top: 32px; }
+.reading-scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.reading-scroll::-webkit-scrollbar { display: none; }
+.reading-copy { width: min(100%, 42rem); margin: 0 auto; padding: clamp(24px,6vh,64px) 14px max(28px,env(safe-area-inset-bottom)); color: #293532; }
+.reading-copy h1 { font-size: clamp(1.55rem,4vw,2.25rem); margin: 0 0 1.25rem; text-wrap: balance; }
+.reading-copy p { font-size: clamp(1rem,2.3vw,1.15rem); line-height: 1.92; margin: 0 0 1.2em; letter-spacing: .015em; white-space: pre-line; overflow-wrap: anywhere; }
+.estimate-bound { display: grid; gap: 6px; margin-bottom: 10px; }

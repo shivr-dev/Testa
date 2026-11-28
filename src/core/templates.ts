@@ -27,12 +27,13 @@ export const calibrationQuestions = [
 ]
 export const stepNames: Record<Step['type'], string> = {
   information:'参与说明', consent:'同意确认', time_calibration:'基础时间校验', video_exposure:'短视频体验',
-  interactive_activity:'互动活动', time_estimation:'回顾性时间估计', task_prediction:'预计任务耗时',
+  interactive_activity:'互动活动', reading_exposure:'阅读活动', time_estimation:'回顾性时间估计', task_prediction:'预计任务耗时',
   task_execution:'任务执行', subjective_rating:'主观体验', autonomous_stop:'自主停止',
   time_anchor:'TimeAnchor', survey:'研究问卷', break:'阶段过渡', completion:'完成研究',
 }
 export const newStep = (type: Step['type']): Step => ({
   id: crypto.randomUUID(), type, title: stepNames[type], instruction: '', enabled: true, required: true,
+  ...(type === 'time_estimation' ? { estimation_method: 'interval_v1' as const, estimation_order: 'activity' as const } : {}),
   ...(type === 'survey' ? { questions: structuredClone(surveyDraft) } : {}),
   ...(type === 'time_calibration' ? { questions: structuredClone(calibrationQuestions) } : {}),
 })
@@ -56,11 +57,12 @@ export function demoDefinition(variant: 'standard' | 'pair' = 'standard'): Defin
   def.summary = '体验短视频、回顾刚才的活动，并完成一轮基础时间判断。'
   def.maximum_session_ms = 600000
   def.playlists = [{ id:'demo-media',name:'技术演示素材',version:1,videos:demoVideos,repeat:true,strategy:'fixed' }]
+  const reading: Step = { id:'reading', type:'reading_exposure', title:'阅读体验', instruction:'请自然阅读这篇文章。', enabled:true, maximum_ms:16000, fixed_ms:3500, reference:'active_ms', reading_policy:'wait', reading_articles:[{id:'demo-reading',version:1,title:'在城市里听一场雨',language:'zh',source:'testa 技术演示原创文本',license:'技术演示素材',content:'傍晚的街道上，一场小雨悄悄落了下来。树叶先是微微发亮，接着有细小的水珠沿着叶脉滑到边缘。咖啡店把门口的黑板往屋里挪了半步，仍然能听见门铃跟雨声交织在一起。\n\n雨让原本熟悉的街区有了新的轮廓。公交站顶棚下，陌生人默默让出一小块干燥的位置。踩过浅水的自行车带起一串极轻的响声，转过弯以后，又只剩下窗外树梢轻轻摇晃。\n\n等雨势渐弱，店员走到门口，把黑板重新摆好。几处积水倒映着对街的灯，在每一个新落下的雨点里散开，又重新聚拢。'}] }
   const adapter: Step = { id:'test-activity', type:'interactive_activity', title:'开发测试节点', instruction:'此节点用于验证活动适配器。', enabled:true, adapter:'development-check', maximum_ms:5000, fixed_ms:1200 }
   def.steps = [
-    feed, ...(variant === 'pair' ? [adapter, { id:'separator', type:'break' as const, title:'准备下一个阶段', instruction:'准备好后，点击继续。', enabled:true }] : []),
+    feed, ...(variant === 'pair' ? [adapter, { id:'separator', type:'break' as const, title:'准备下一个阶段', instruction:'准备好后，点击继续。', enabled:true }] : [reading]),
     { id:'estimate', type:'time_estimation', title:'回顾活动', instruction:'根据刚才的体验回答。', enabled:true,
-      measure:variant === 'pair' ? ['feed','test-activity'] : ['feed'], technical_pilot:variant === 'standard', max_answer_ms:3600000 },
+      measure:variant === 'pair' ? ['feed','test-activity'] : ['feed','reading'], ...(variant === 'standard' ? { estimation_method:'interval_v1' as const } : {}), max_answer_ms:3600000 },
     { id:'calibration', type:'time_calibration', title:'基础时间判断', instruction:'请凭感觉判断这段时间。尽量避免默数，也请收起其他计时工具。', enabled:true,
       target_ms:5000, maximum_ms:16000, questions:calibrationQuestions },
     { id:'stop', type:'autonomous_stop', title:'自由浏览', instruction:'先记住计划。在你想结束本轮体验时，选择结束。', enabled:true,

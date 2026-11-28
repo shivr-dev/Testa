@@ -7,7 +7,7 @@ import './styles.css'
 const Runner = lazy(() => import('./participant/Runner'))
 const Admin = lazy(() => import('./admin/Admin'))
 createRoot(document.getElementById('root')!).render(<HashRouter>
-  <Suspense fallback={<main className="small-page"><p role="status">正在载入 TimeGap…</p></main>}>
+  <Suspense fallback={<main className="small-page"><p role="status">正在载入 testa…</p></main>}>
     <Routes>
       <Route path="/" element={<Landing/>}/>
       <Route path="/join" element={<Join/>}/>

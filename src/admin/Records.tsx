@@ -119,7 +119,7 @@ export function Sessions({study,id}:{study:Study;id?:string}) {
           <time>{(Number(row.monotonic_elapsed_ms)/1000).toFixed(3)} s</time><strong>{String(row.event_type)}</strong><code>{JSON.stringify(row.payload)}</code></div>)}
         <Pager page={eventPage} setPage={setEventPage} more={events.data?.length===50}/>
       </div>
-      {details.data.result.map((table,i)=><section className="dash-card admin-form" key={i}><h2>{['计时片段','播放访问','问卷','质量标记','时间校验','回顾性估时','任务预测','停止与干预'][i]}</h2><RawTable data={table}/></section>)}
+      {details.data.result.map((table,i)=><section className="dash-card admin-form" key={i}><h2>{['计时片段','播放访问','问卷','质量标记','时间校验','回顾性估时','任务预测','停止与干预','阅读行为'][i]}</h2><RawTable data={table}/></section>)}
     </>}
   </section>
   return <section className="dash-card admin-form"><h2>研究会话</h2><VersionSelect values={protocolsQuery.data??[]} value={version} onChange={v=>{setPage(0);setVersion(v)}}/>

@@ -71,3 +71,19 @@ export async function publish(db,def=pilotDefinition,study=studyId) {
   await as(db,researcher,false,"select public.tg_protocol_action($1,'publish')",[id])
   return id
 }
+
+export async function pairedDefinition(db) {
+  const item={title:'阅读测试短文',content:'下午，校园里下起了小雨。\n\n学生们从教学楼侧门穿过走廊，在窗边停下来，看雨滴落在树叶上。',language:'zh',source:'原创技术测试文本',license:'项目测试许可'}
+  const [{id}]=await as(db,researcher,false,'select public.tg_create_reading_article($1,null,$2) id',[studyId,item])
+  await as(db,researcher,false,'select public.tg_approve_reading_article($1)',[id])
+  const [article]=await as(db,researcher,false,'select id,title,content,language,source,license,version,content_hash,length_count,length_method,review_status from public.reading_articles where id=$1',[id])
+  const def=structuredClone(pilotDefinition)
+  def.randomization.activity=false
+  def.steps.splice(1,0,{id:'reading',type:'reading_exposure',title:'阅读体验',instruction:'请自然阅读。',enabled:true,
+    maximum_ms:12000,fixed_ms:850,reference:'active_ms',reading_policy:'wait',reading_articles:[article]})
+  Object.assign(def.steps[2],{measure:['video','reading'],estimation_method:'interval_v1',allow_missing_estimate:true})
+  delete def.steps[2].technical_pilot
+  for(const group of def.groups)group.sequence.splice(1,0,'reading')
+  def.pairs=[{kind:'activity',a:'video',b:'reading'}]
+  return def
+}

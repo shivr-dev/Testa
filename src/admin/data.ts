@@ -1,5 +1,5 @@
 import { backend, rpc } from '../services/backend'
-import type { Playlist, Protocol, Question, Video } from '../core/types'
+import type { Playlist, Protocol, Question, ReadingArticle, Video } from '../core/types'
 
 export interface Study { id:string; slug:string; name:string; description:string; environment:'pilot'|'formal' }
 export interface Participant { id:string; participant_code:string; grade_band:string|null; status:string; created_at:string }
@@ -27,6 +27,10 @@ export async function rows<T>(table:string,columns:string,opts:{
   const {data,error}=await query.order(opts.order??'id',{ascending:opts.ascending??false}).range(start,start+size-1)
   if(error)throw error
   return data as unknown as T[]
+}
+export async function readingArticles(study:string) {
+  return allRows<ReadingArticle>('reading_articles','id,title,content,language,source,license,version,content_hash,length_count,length_method,review_status',
+    {equals:{study_id:study},order:'created_at'})
 }
 export async function count(table:string,columns:string, filters:Record<string,string>) {
   let query=backend().from(table).select(columns,{count:'exact',head:true})
@@ -72,7 +76,7 @@ export async function inspect(id:string) {
   ])
   const ids={column:'trial_id',values:trials.map(t=>t.id)}
   const result=await Promise.all(['timing_segments','video_playbacks','survey_responses','quality_flags','calibration_results',
-    'estimation_results','prediction_results','intervention_results'].map(table=>allRows<Entry>(table,'*',{ids,order:
+    'estimation_results','prediction_results','intervention_results','reading_results'].map(table=>allRows<Entry>(table,'*',{ids,order:
       table==='timing_segments'?'segment_index':table==='video_playbacks'?'visit_index':table==='survey_responses'?'question_id':
       table==='quality_flags'?'id':table==='estimation_results'?'exposure_trial_id':'trial_id',ascending:true})))
   return {trials,events,result}

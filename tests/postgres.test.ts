@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 // @ts-expect-error Fixture is shared with the Node browser harness.
-import { as, database, fixedBrowserTime, formalId, mediaId, otherResearcher, pilotDefinition, publish, researcher, studyId } from './postgres-fixture.mjs'
+import { as, database, fixedBrowserTime, formalId, mediaId, otherResearcher, pairedDefinition, pilotDefinition, publish, researcher, studyId } from './postgres-fixture.mjs'
 import type { PGlite } from '@electric-sql/pglite'
 import type { Session } from '../src/core/types'
 
@@ -134,4 +134,54 @@ describe('Postgres migration, access, consistency and derived data',()=>{
     const [{exported}]=await as(db,researcher,false,"select public.tg_record_export($1,'{}') exported",[studyId])
     expect(await as(db,researcher,false,"select action from public.audit_logs where entity=$1",[exported])).toEqual([{action:'data_export'}])
   })
+})
+
+
+it('locks approved reading and records a verifiable video/reading interval pair',async()=>{
+  const paired=await pairedDefinition(db)
+  const article=paired.steps[1].reading_articles[0]
+  const blocked=structuredClone(paired)
+  blocked.steps.splice(1,0,{id:'priming',type:'task_prediction',title:'计时提问',instruction:'',enabled:true})
+  for(const group of blocked.groups)group.sequence.splice(1,0,'priming')
+  await expect(publish(db,blocked)).rejects.toThrow(/only_neutral_transition_between_exposures/)
+  const changed=structuredClone(paired)
+  changed.steps[1].reading_articles[0].content+='未经批准的变更'
+  await expect(publish(db,changed)).rejects.toThrow(/reading_material_unapproved_or_changed/)
+  const current=await publish(db,paired)
+  const {identity,code}=await eligible()
+  const [{session}]=await as(db,identity,true,'select public.tg_join($1,$2,$3,$4,null,$5) session',
+    ['timegap-pilot',code,current,'pilot-1','1.0.0'])
+  const start=(step:string,index:number,id:string)=>as(db,identity,true,'select public.tg_begin($1,$2,$3,$4)',[session.id,id,step,index])
+  const submit=(id:string,step_id:string,step_index:number,extra:Record<string,unknown>)=>as(db,identity,true,'select public.tg_submit($1)',[{
+    id,session_id:session.id,step_id,step_index,protocol_version:session.protocol_version,ended_at:new Date().toISOString(),...extra,
+  }])
+  const video=crypto.randomUUID(),reading=crypto.randomUUID(),answer=crypto.randomUUID()
+  await expect(start('estimate',2,answer)).rejects.toThrow(/wrong_step/)
+  await start('video',0,video)
+  await submit(video,'video',0,{reason:'fixed_exposure',segments:[roundedSegment(1000)]})
+  await expect(start('estimate',2,answer)).rejects.toThrow(/wrong_step/)
+  await start('reading',1,reading)
+  const readingBody={reason:'fixed_exposure',segments:[roundedSegment(1000)],reading:[{
+    article_id:article.id,article_version:article.version,maximum_scroll_depth:1,reached_article_end:true,scroll_count:1,
+  }]}
+  await expect(submit(reading,'reading',1,{...readingBody,reading:[]})).rejects.toThrow(/missing_reading_exposure/)
+  await submit(reading,'reading',1,readingBody)
+  await start('estimate',2,answer)
+  const estimate={step_id:'video',estimated_min_ms:800,estimated_max_ms:1200,response_duration_ms:9}
+  const second={step_id:'reading',missing_reason:'unsure',response_duration_ms:11}
+  await expect(submit(answer,'estimate',2,{reason:'completed',estimates:[second,estimate]})).rejects.toThrow(/wrong_estimation_order/)
+  await expect(submit(answer,'estimate',2,{reason:'completed',estimates:[{...estimate,estimated_max_ms:700},second]}))
+    .rejects.toThrow(/invalid_estimation_range/)
+  await submit(answer,'estimate',2,{reason:'completed',estimates:[estimate,second]})
+  expect(await as(db,researcher,false,`select estimated_min_ms,estimated_max_ms,estimated_midpoint_ms,estimate_range_width_ms,
+    estimation_ratio,missing_reason,actual_within_estimated_range from public.estimation_results where trial_id=$1 order by estimation_question_order`,[answer]))
+    .toEqual([
+      {estimated_min_ms:800,estimated_max_ms:1200,estimated_midpoint_ms:1000,estimate_range_width_ms:400,
+       estimation_ratio:1,missing_reason:null,actual_within_estimated_range:true},
+      {estimated_min_ms:null,estimated_max_ms:null,estimated_midpoint_ms:null,estimate_range_width_ms:null,
+       estimation_ratio:null,missing_reason:'unsure',actual_within_estimated_range:null},
+    ])
+  expect(await as(db,identity,true,'select article_id from public.reading_results')).toEqual([])
+  expect(await as(db,researcher,false,'select article_id,scroll_count from public.reading_results where trial_id=$1',[reading]))
+    .toEqual([{article_id:article.id,scroll_count:1}])
 })

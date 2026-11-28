@@ -4,14 +4,14 @@
 
 1. 新建或选用 GitHub 仓库，将压缩包内容放到仓库根目录，使 `package.json`、`supabase/` 和 `.github/workflows/pages.yml` 同级。默认分支使用 `main`。
 2. 在 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
-3. 有 Supabase 项目时，在 **Settings → Secrets and variables → Actions → Variables** 设置下列仓库变量，再运行工作流。
+3. 生产构建已经绑定 Testa。切换到其他 Supabase 项目时，在 **Settings → Secrets and variables → Actions → Variables** 设置下列仓库变量，再运行工作流。
 
 | 变量 | 值 |
 | --- | --- |
 | `VITE_SUPABASE_URL` | 项目公开 HTTPS API URL |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | 项目 Publishable Key，或兼容的 legacy anon key |
 
-两个变量都留空时，站点仍可运行本机演示。只填一项或使用私密服务密钥会使构建失败。构建时 `VITE_APP_VERSION` 取 Git 提交哈希。
+两个变量都留空时，GitHub Actions 使用 `.env.production` 中的 Testa 公开配置。只填一项或使用私密服务密钥会使构建失败。构建时 `VITE_APP_VERSION` 取 Git 提交哈希。
 
 4. 将代码推送到 `main`，或进入 **Actions → Build and deploy TimeGap → Run workflow**。工作流执行依赖安装、代码检查、自动化测试和生产构建。部署任务发布唯一的 `dist/` 制品。
 5. 打开 Pages 给出的 HTTPS URL。项目站例如 `https://OWNER.github.io/TimeGap/`，研究者入口在该 URL 后加 `#/admin`。若以自定义域名发布，以 Pages 提供的实际域名为准。
@@ -21,7 +21,18 @@
 - [GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 - [Vite 静态部署](https://vite.dev/guide/static-deploy)
 
-## Supabase 项目
+## 已初始化的 Testa 云项目
+
+Testa 项目已应用全部迁移，已创建一个名为 `testa`、研究代码为 `testa` 的 Pilot 记录。数据库已创建私有视频桶、阅读材料和行为结果表，以及区间估时字段。云端目前没有研究者 Auth 用户、已发布协议、参与者或正式素材。
+
+1. 在 Testa 的 **Authentication → Sign In / Providers** 启用 **Allow anonymous sign-ins**。参与端会创建匿名 Auth 会话，再经一次性资格邀请码和已批准协议校验才能加入。
+2. 在 **Authentication → Users** 创建自己的研究者邮箱账号。用下面 SQL 的授权语句绑定该邮箱，研究代码填 `testa`。Testa 已有研究记录，可以跳过新建项目的 INSERT。
+3. 上传并批准研究所用的阅读与视频材料，通过研究者工作台建 Pilot 草稿并依审批流程发布。生成的分享链接使用 `#/join?study=testa`。
+4. 本地若要连 Testa，把 `.env.production` 复制为 `.env.local`。只运行不联网的演示时可直接使用 `npm run dev`。连接后生产参与入口隐藏技术演示。
+
+[Supabase 匿名登录设置](https://supabase.com/docs/guides/auth/auth-anonymous)
+
+## 为其他 Supabase 项目初始化
 
 1. 在已授权的 Supabase 项目中启用匿名登录。为研究团队通过 Auth 后台创建邮箱账号，按项目需求关闭公众邮箱注册。Supabase Auth 的匿名会话属于 `authenticated`，RLS 与 RPC 另外检查 `is_anonymous`。
 2. 从仓库根目录依次执行以下命令。使用团队自己的项目标识和 CLI 授权，检查目标确为研究项目。

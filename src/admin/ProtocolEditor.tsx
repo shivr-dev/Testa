@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Copy, GripVertical, Plus, Trash2 } from 'lucide-react'
-import type { Definition, Playlist, Protocol, Question, Step } from '../core/types'
+import type { Definition, Playlist, Protocol, Question, ReadingArticle, Step } from '../core/types'
 import { issuesInQuestions, localSession, orderedSteps, stepKinds, validateDefinition } from '../core/protocol'
 import { blankDefinition, newStep, stepNames, surveyDraft } from '../core/templates'
 import { errorText, rpc } from '../services/backend'
 import { saveSession } from '../services/local'
-import { playlists, protocols, surveys, type Study, type SurveyVersion } from './data'
+import { playlists, protocols, readingArticles, surveys, type Study, type SurveyVersion } from './data'
 import { Empty, Loading, Stamp, useLoad } from './ui'
 import { download } from './export'
 
@@ -14,8 +14,8 @@ const parsed = <T,>(input:string)=>JSON.parse(input) as T
 
 export function Protocols({ study }: {study:Study}) {
   const resource=useLoad(async()=>{
-    const [versions,lists,forms]=await Promise.all([protocols(study.id),playlists(study.id),surveys(study.id)])
-    return {versions,lists,forms}
+    const [versions,lists,forms,articles]=await Promise.all([protocols(study.id),playlists(study.id),surveys(study.id),readingArticles(study.id)])
+    return {versions,lists,forms,articles}
   },study.id)
   const [selected,setSelected]=useState<Protocol>()
   const [editing,setEditing]=useState(false)
@@ -33,8 +33,8 @@ export function Protocols({ study }: {study:Study}) {
     </>}
   </section>
 }
-function Editor({study,selected,lists,forms,versions,close}:{
-  study:Study;selected?:Protocol;lists:Playlist[];forms:SurveyVersion[];versions:Protocol[];close:()=>void
+function Editor({study,selected,lists,forms,versions,articles,close}:{
+  study:Study;selected?:Protocol;lists:Playlist[];forms:SurveyVersion[];versions:Protocol[];articles:ReadingArticle[];close:()=>void
 }) {
   const [name,setName]=useState(selected?.name??'')
   const [def,setDef]=useState<Definition>(()=>structuredClone(selected?.definition??blankDefinition()))
@@ -128,7 +128,7 @@ function Editor({study,selected,lists,forms,versions,close}:{
           <button className="icon-button" aria-label="向下移动" disabled={readOnly||index===def.steps.length-1} onClick={()=>move(step.id,index+1)}><ArrowDown size={14}/></button>
         </div>)}</div></fieldset>
       <fieldset disabled={readOnly} className="dash-card admin-form"><legend>步骤参数</legend>
-        {active?<StepEdit key={active.id} value={active} lists={lists} forms={forms} steps={def.steps}
+        {active?<StepEdit key={active.id} value={active} lists={lists} forms={forms} steps={def.steps} articles={articles}
           edit={patch=>{if(patch.playlist||patch.playlists)setDef(v=>({...v,playlists:useLists(patch.playlists??[patch.playlist!]),
             steps:v.steps.map(s=>s.id===active.id?{...s,...patch}:s)}));else updateStep(patch)}}
           duplicate={()=>{const copy={...structuredClone(active),id:crypto.randomUUID(),title:active.title+'（副本）'}
@@ -170,8 +170,8 @@ function Editor({study,selected,lists,forms,versions,close}:{
   </div>
 }
 
-function StepEdit({value,lists,forms,steps,edit,duplicate,remove}:{
-  value:Step;lists:Playlist[];forms:SurveyVersion[];steps:Step[];edit:(p:Partial<Step>)=>void;duplicate:()=>void;remove:()=>void
+function StepEdit({value,lists,forms,steps,articles,edit,duplicate,remove}:{
+  value:Step;lists:Playlist[];forms:SurveyVersion[];steps:Step[];articles:ReadingArticle[];edit:(p:Partial<Step>)=>void;duplicate:()=>void;remove:()=>void
 }) {
   const [configuration,setConfiguration]=useState(editJson(value))
   const [jsonError,setJsonError]=useState('')
@@ -183,12 +183,30 @@ function StepEdit({value,lists,forms,steps,edit,duplicate,remove}:{
     <label>指导语<textarea rows={2} value={value.instruction} onChange={e=>edit({instruction:e.target.value})}/></label>
     <div className="inline-edit"><label className="checkbox"><input type="checkbox" checked={value.enabled} onChange={e=>edit({enabled:e.target.checked})}/>启用</label>
     <label className="checkbox"><input type="checkbox" checked={value.required??true} onChange={e=>edit({required:e.target.checked})}/>必需</label></div>
-    {['time_calibration','video_exposure','interactive_activity','task_execution','autonomous_stop','time_anchor'].includes(value.type)&&<div className="form-grid">
+    {['time_calibration','video_exposure','reading_exposure','interactive_activity','task_execution','autonomous_stop','time_anchor'].includes(value.type)&&<div className="form-grid">
       {numeric('maximum_ms','安全上限（毫秒）')}
       <label>中断处理<select value={value.interruption??'invalidate'} onChange={e=>edit({interruption:e.target.value as Step['interruption']})}><option value="invalidate">结束并标记</option><option value="retry">允许重新开始</option></select></label>
     </div>}
     {value.type==='time_calibration'&&<div className="form-grid">{numeric('target_ms','单试次目标（毫秒）')}{numeric('break_ms','试次间休息（毫秒）')}
       <label>多试次目标序列（逗号分隔）<input defaultValue={value.targets_ms?.join(',')} onBlur={e=>edit({targets_ms:e.target.value.trim()?e.target.value.split(',').map(Number):undefined})}/></label></div>}
+    {value.type==='reading_exposure'&&<>
+      <label>添加已批准文章<select value="" onChange={e=>{
+        const article=articles.find(a=>a.id===e.target.value)
+        if(article)edit({reading_articles:[...value.reading_articles??[],article]})
+      }}><option value="">选择版本</option>{articles.filter(a=>a.review_status==='approved'&&!value.reading_articles?.some(b=>b.id===a.id))
+        .map(a=><option value={a.id} key={a.id}>{a.title} · v{a.version}</option>)}</select></label>
+      {value.reading_articles?.map((article,i)=><div className="inline-edit" key={article.id}>
+        <span>{i+1}. {article.title} · v{article.version}</span>
+        <button className="link-button" onClick={()=>edit({reading_articles:value.reading_articles?.filter(a=>a.id!==article.id)})}>移除</button>
+      </div>)}
+      <label>读至篇尾<select value={value.reading_policy??''} onChange={e=>{const reading_policy=e.target.value as Step['reading_policy'];edit({reading_policy,fixed_ms:reading_policy==='finish'?undefined:value.fixed_ms})}}>
+        <option value="">请选择</option><option value="wait">停留至活动结束</option><option value="reread">允许重读</option>
+        <option value="next">可读下一篇</option><option value="finish">读至最后一篇后允许结束</option></select></label>
+      <label>计时基准<select value={value.reference??''} onChange={e=>edit({reference:e.target.value as Step['reference']})}>
+        <option value="">选择测量口径</option><option value="elapsed_ms">连续经过时间</option>
+        <option value="active_ms">前台有效阅读暴露时间</option></select></label>
+      {value.reading_policy!=='finish'&&numeric('fixed_ms','固定暴露时长（毫秒）')}
+    </>}
     {hasMedia&&<><label>视频集合<select value={value.playlist??''} onChange={e=>edit({playlist:e.target.value})}><option value="">请选择集合</option>{lists.map(p=><option key={p.id} value={p.id}>{p.name} · {p.videos.length} 条</option>)}</select></label>
       <label>计时基准<select value={value.reference??''} onChange={e=>edit({reference:e.target.value as Step['reference']})}><option value="">选择测量口径</option>
         <option value="elapsed_ms">连续经过时间</option><option value="active_ms">前台有效活动时间</option><option value="effective_ms">有效媒体播放时间</option></select></label>
@@ -210,8 +228,15 @@ function StepEdit({value,lists,forms,steps,edit,duplicate,remove}:{
           [...(value.anchor?.boundaries??[]),key]:(value.anchor?.boundaries??[]).filter(b=>b!==key)}})}/>{i?'当前片段结束':'主动滑到下一条'}</label>)}
     </div>}
     {['time_estimation','subjective_rating'].includes(value.type)&&<><label>绑定活动<select multiple value={value.measure??[]} onChange={e=>edit({measure:Array.from(e.target.selectedOptions).map(o=>o.value)})}>
-      {steps.filter(s=>s.type==='video_exposure'||s.type==='interactive_activity').map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
-      {value.type==='time_estimation'&&<label className="checkbox"><input type="checkbox" checked={Boolean(value.technical_pilot)} onChange={e=>edit({technical_pilot:e.target.checked})}/>单活动技术预试验</label>}
+      {steps.filter(s=>s.type==='video_exposure'||s.type==='reading_exposure').map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
+      {value.type==='time_estimation'&&<>
+        <label>估时方式<select value={value.estimation_method==='interval_v1'?'interval':'legacy'} onChange={e=>edit({estimation_method:e.target.value==='interval'?'interval_v1':undefined,technical_pilot:e.target.value==='legacy'})}>
+          <option value="interval">短视频与阅读区间</option><option value="legacy">单活动技术预试验</option></select></label>
+        <label>估时问题顺序<select value={value.estimation_order??'activity'} onChange={e=>edit({estimation_order:e.target.value as Step['estimation_order']})}>
+          <option value="activity">依活动出现顺序</option><option value="video_first">先短视频</option><option value="reading_first">先阅读</option></select></label>
+        {numeric('max_answer_ms','估时输入上限（毫秒，留空使用系统上限）')}
+        <label className="checkbox"><input type="checkbox" checked={Boolean(value.allow_missing_estimate)} onChange={e=>edit({allow_missing_estimate:e.target.checked})}/>允许无法估计、不确定或不愿回答</label>
+      </>}
     </>}
     {value.type==='survey'&&<label>绑定已发布问卷<select value="" onChange={e=>{
       const row=forms.find(v=>v.id===e.target.value);if(row)edit({questions:row.questions})

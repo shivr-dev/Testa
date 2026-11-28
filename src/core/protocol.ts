@@ -1,9 +1,9 @@
 import type { Assignment, Definition, Environment, Question, Session, Step } from './types'
 
-export const stepKinds: Step['type'][] = ['information','consent','time_calibration','video_exposure','interactive_activity',
+export const stepKinds: Step['type'][] = ['information','consent','time_calibration','video_exposure','reading_exposure','interactive_activity',
   'time_estimation','task_prediction','task_execution','subjective_rating','autonomous_stop','time_anchor','survey','break','completion']
 export const videoKinds = ['video_exposure', 'autonomous_stop', 'time_anchor']
-export const timedKinds = [...videoKinds, 'time_calibration', 'interactive_activity', 'task_execution']
+export const timedKinds = [...videoKinds, 'reading_exposure', 'time_calibration', 'interactive_activity', 'task_execution']
 export const keyPattern = /^[a-zA-Z0-9_-]{1,64}$/
 
 export function orderedSteps(def: Definition, assignment: Assignment) {
@@ -80,12 +80,21 @@ export function validateDefinition(def: Definition, environment: Environment) {
       })) report('选择已审核并验证的真实视频集合。')
     }
     if (step.type === 'survey' && (!step.questions?.length || issuesInQuestions(step.questions).length)) report('问卷内容或分支无效。')
+    if (step.type === 'reading_exposure') {
+      const articles=step.reading_articles??[]
+      if (!articles.length||articles.length>12||articles.some(a=>!a.content?.trim()||(live&&a.review_status!=='approved')))
+        report('选择已批准的阅读材料。')
+      if (!step.reading_policy||!['wait','reread','next','finish'].includes(step.reading_policy)||
+          !step.reference||!['elapsed_ms','active_ms'].includes(step.reference)||
+          (step.reading_policy==='finish'?step.fixed_ms!==undefined:!positive(step.fixed_ms)||step.fixed_ms!>=step.maximum_ms!))
+        report('填写有效的阅读结束规则及计时口径。')
+    }
     if (step.type === 'time_estimation') {
       const measures=step.measure ?? []
       const kinds=measures.map(id=>def.steps.find(row=>row.id===id)?.type)
-      const validPair=measures.length===2 && kinds.includes('video_exposure') && kinds.includes('interactive_activity')
+      const validPair=measures.length===2 && kinds.includes('video_exposure') && (step.estimation_method==='interval_v1' ? kinds.includes('reading_exposure') : !live&&kinds.includes('interactive_activity'))
       const pilotSingle=environment!=='formal' && step.technical_pilot && measures.length===1 && kinds[0]==='video_exposure'
-      if (!validPair && !pilotSingle) report('绑定视频和获批的互动活动。单视频仅用于技术预试验。')
+      if (!validPair && !pilotSingle) report('区间估时需绑定已完成的短视频和阅读活动。单视频仅用于技术预试验。')
     }
     if (environment==='formal' && step.type==='time_anchor' &&
       (!def.randomization.intervention || !def.pairs.some(pair=>pair.kind==='intervention'&&(pair.a===step.id||pair.b===step.id))))
@@ -115,8 +124,14 @@ export function validateDefinition(def: Definition, environment: Environment) {
         if (step.type === 'task_execution' && !before.some(row => row.type === 'task_prediction'))
           issues.push(`${step.title} 之前需输入预计时长。`)
         if (step.type === 'time_estimation' && step.measure?.some(id => !before.some(row => row.id === id &&
-              ['interactive_activity','video_exposure'].includes(row.type))))
+              ['interactive_activity','video_exposure','reading_exposure'].includes(row.type))))
           issues.push('估时的引用必须来自已完成的活动。')
+        if (step.type==='time_estimation'&&step.estimation_method==='interval_v1'&&step.measure) {
+          const first=sequence.findIndex(row=>step.measure!.includes(row.id))
+          const last=sequence.map(row=>step.measure!.includes(row.id)).lastIndexOf(true)
+          if(first>=0&&before.slice(first+1,last).some(row=>row.type!=='break'))
+            issues.push('视频与阅读之间只允许中性过渡。')
+        }
         if (step.type === 'survey' && step.questions?.some(q => q.phase !== 'pre_experiment_safe') &&
           sequence.slice(index + 1).some(row => timedKinds.includes(row.type)))
           issues.push('包含时间提示的问卷需置于相关行为实验之后。')
