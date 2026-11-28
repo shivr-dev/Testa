@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
 const fixture='http://127.0.0.1:4174/fixture'
+const activeVideo=(page:Page)=>page.locator('[data-feed-slide="0"] video')
 const press=(page:Page,name:string)=>page.getByRole('button',{name,exact:true}).click({timeout:20000})
 async function readAndEstimate(page:Page,title:string) {
   await press(page,'继续')
@@ -26,7 +27,7 @@ async function readAndEstimate(page:Page,title:string) {
 async function startFeed(page:Page) {
   await press(page,'开始体验')
   await press(page,'播放视频')
-  await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeGreaterThan(.13)
+  await expect.poll(()=>activeVideo(page).evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeGreaterThan(.13)
 }
 test('landing and join fit the requested viewport widths',async({page})=>{
   for(const width of [320,375,390,430,768,1280,1440]){
@@ -45,11 +46,30 @@ test('local demo plays two real clips and TimeAnchor waits for a natural content
   await page.goto('./#/preview')
   await press(page,'进入技术演示')
   await startFeed(page)
-  await press(page,'下一条视频')
-  await expect(page.locator('video')).toHaveAttribute('aria-label','水面倒影')
-  await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeGreaterThan(.13)
+  const neighbor=page.locator('[data-feed-slide="1"] video')
+  await expect(neighbor).toHaveAttribute('preload','auto')
+  await expect.poll(()=>neighbor.evaluate((video:HTMLVideoElement)=>video.readyState)).toBeGreaterThanOrEqual(2)
+  await neighbor.evaluate(element=>element.setAttribute('data-preload-probe','reused-node'))
+  const viewport=await page.locator('.feed-frame').boundingBox()
+  expect(viewport).not.toBeNull()
+  const x=viewport!.x+viewport!.width*.34
+  const y=viewport!.y+viewport!.height*.58
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x,y-viewport!.height*.31,{steps:6})
+  await expect.poll(()=>page.locator('.feed-track').evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m42)).toBeLessThan(-130)
+  await expect(activeVideo(page)).toHaveAttribute('aria-label','飞越云层')
+  await page.mouse.up()
+  await expect(activeVideo(page)).toHaveAttribute('aria-label','水面倒影')
+  await expect(activeVideo(page)).toHaveAttribute('data-preload-probe','reused-node')
+  await expect.poll(()=>page.locator('.feed-frame video').evaluateAll(videos=>videos.filter(node=>!(node as HTMLVideoElement).paused).length)).toBe(1)
+  await expect.poll(()=>activeVideo(page).evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeGreaterThan(.13)
+  await press(page,'暂停视频')
+  await expect.poll(()=>page.locator('.feed-frame video').evaluateAll(videos=>videos.every(node=>(node as HTMLVideoElement).paused))).toBe(true)
+  await page.locator('.feed-tools').getByRole('button',{name:'继续播放',exact:true}).click()
+  await expect.poll(()=>activeVideo(page).evaluate((v:HTMLVideoElement)=>v.paused)).toBe(false)
   await press(page,'上一条视频')
-  await expect(page.locator('video')).toHaveAttribute('aria-label','飞越云层')
+  await expect(activeVideo(page)).toHaveAttribute('aria-label','飞越云层')
   await readAndEstimate(page,'在城市里听一场雨')
   await press(page,'开始体验')
   await expect(page.getByRole('heading',{name:'凭感觉判断'})).toBeVisible()
@@ -129,4 +149,49 @@ test('interrupted calibration on reload recovers as a fresh attempt',async({page
   await page.reload()
   await expect(page.getByText('刚才的活动已中断。可以从本阶段重新开始。')).toBeVisible()
   await expect(page.getByRole('button',{name:'开始体验'})).toBeEnabled()
+})
+
+
+test('touch swiping snaps to the adjacent clip and carries audio settings',async({browser,browserName})=>{
+  test.skip(browserName!=='chromium','Touch injection uses Chromium CDP')
+  const context=await browser.newContext({baseURL:'http://127.0.0.1:4173/TimeGap/',viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  try {
+    const page=await context.newPage()
+    await page.goto('./#/preview')
+    await press(page,'进入技术演示')
+    await startFeed(page)
+    await press(page,'开启声音')
+    await expect.poll(()=>activeVideo(page).evaluate((video:HTMLVideoElement)=>video.muted)).toBe(false)
+    const viewport=await page.locator('.feed-frame').boundingBox()
+    expect(viewport).not.toBeNull()
+    const {x,y,width,height}=viewport!
+    const client=await context.newCDPSession(page)
+    const finger={x:Math.round(x+width*.35),y:Math.round(y+height*.65)}
+    await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger]})
+    for(const fraction of [.04,.13,.23,.36]){
+      await client.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...finger,y:finger.y-Math.round(height*fraction)}]})
+    }
+    await expect.poll(()=>page.locator('.feed-track').evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m42)).toBeLessThan(-100)
+    await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    await expect(activeVideo(page)).toHaveAttribute('aria-label','水面倒影')
+    await expect.poll(()=>activeVideo(page).evaluate((video:HTMLVideoElement)=>video.currentTime)).toBeGreaterThan(.13)
+    await expect.poll(()=>activeVideo(page).evaluate((video:HTMLVideoElement)=>video.muted)).toBe(false)
+    await expect.poll(()=>page.locator('video').evaluateAll(videos=>videos.filter(node=>!(node as HTMLVideoElement).muted).length)).toBe(1)
+  } finally {
+    await context.close()
+  }
+})
+
+test('an unavailable first clip can be skipped and its preloaded neighbor plays',async({page})=>{
+  await page.route('**/media/clouds.mp4',route=>route.abort('failed'))
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('./#/preview')
+  await press(page,'进入技术演示')
+  await press(page,'开始体验')
+  await expect(page.getByRole('alert')).toContainText('视频')
+  await expect(page.getByRole('button',{name:'重试视频'})).toBeVisible()
+  await press(page,'跳到下一条')
+  await expect(activeVideo(page)).toHaveAttribute('aria-label','水面倒影')
+  await press(page,'播放视频')
+  await expect.poll(()=>activeVideo(page).evaluate((video:HTMLVideoElement)=>video.currentTime)).toBeGreaterThan(.13)
 })

@@ -7,7 +7,7 @@
 | `public/media/clouds.mp4` | L. Shyamal，CC0 1.0 | [Flight over clouds.webm](https://commons.wikimedia.org/wiki/File:Flight_over_clouds.webm) | 450 × 800，约 12.43 秒 |
 | `public/media/water.mp4` | 17davidsons，CC0 1.0 | [Water surface.webm](https://commons.wikimedia.org/wiki/File:Water_surface.webm) | 360 × 640，约 21.56 秒 |
 
-从作者上传的 Commons 原文件取得。为本地技术演示转码成 H.264 MP4，降低分辨率，移除音轨与文件元数据，并开启快速起播。署名显示在视频界面。两条影片是实拍技术素材，本次未作为娱乐刺激完成平衡、适龄性或正式研究审核。研究库初始为 **0 条**。没有使用未经核实的热度数字。
+从作者上传的 Commons 原文件取得。为技术演示和团队自测转码成 H.264 MP4，降低分辨率，移除音轨与文件元数据，并开启快速起播。署名显示在视频界面。团队预试验使用固定提交中的两条 HTTPS 直链，并保留文件校验值。这两条实拍短片用于检查流程与记录，仍需另行开展正式研究所需的素材审核和匹配。
 
 研究者可上传持有授权的 MP4/WebM 到私有 Storage，登记许可依据、署名、类别和播放验证后审核。在技术 Pilot 中也可添加合规 HTTPS 直链。正式环境要求来源可控、已审核且存储路径和 SHA-256 快照匹配。
 
@@ -18,6 +18,8 @@ B 站提供官方站外播放器，文档列出视频标识、自动播放和静
 - [哔哩哔哩外链播放器文档](https://player.bilibili.com/)
 - [TikTok Embed Player 文档](https://developers.tiktok.com/docs/en/embed-player)
 - [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+用户提供的 [Douyin TikTok Download API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API) 支持解析已知作品、列出作者的作品和下载媒体，需要单独运行后端。它的文档未列出可用于 Testa 的稳定推荐流接口。Testa 使用事先确定且保留授权依据的素材，浏览时预载前后片段并仅播放当前视频。
 
 ## 现场验证
 

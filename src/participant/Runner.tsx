@@ -319,10 +319,7 @@ function StepRunner({session,step,onProgress,exitOpen}:{
   useEffect(()=>{
     if(!exitOpen||!activity||pending||answered||!timed)return
     pausedAtExit.current=true
-    if(isVideo) {
-      const video=document.querySelector('video')
-      video?.pause()
-    } else if(currentPhase.current==='RUNNING') {
+    if(!isVideo&&currentPhase.current==='RUNNING') {
       clock.pause()
       go('PAUSED')
     }
@@ -387,7 +384,7 @@ function StepRunner({session,step,onProgress,exitOpen}:{
     emit={log} onStarted={eventStarted} onFinish={value=>void submit(value)}/>
   if(activity&&isVideo&&list)return <main className="media-stage">
     <VideoFeed step={step} list={list} items={orderedMedia(list,session.id,session.assignment.playlist_order==='BA')} local={local}
-      clock={clock} emit={log} onRunning={eventStarted} onFinish={value=>void submit(value)} deadline={deadline} control={control}/>
+      clock={clock} emit={log} onRunning={eventStarted} onFinish={value=>void submit(value)} deadline={deadline} control={control} paused={exitOpen}/>
   </main>
   return <main className={'task-stage'+(activity&&timed&&!answered?' neutral-stage':'')}>
     <div className="task-panel">
